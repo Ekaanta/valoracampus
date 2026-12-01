@@ -734,3 +734,7 @@ input, select, textarea { border-radius: 10px; }
 }
 .drawer .wordmark { display: inline; }
 .drawer .lang-btn { display: inline-flex; }
+
+/* the voice chip is smaller; the mute button shows clearly when Simon is not listening */
+.voice-chip { height: 32px; max-width: 140px; padding: 0 9px 0 12px; gap: 4px; font-size: 11px; }
+.cbtn.muted { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 50%, transparent); }
