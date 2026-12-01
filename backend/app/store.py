@@ -49,11 +49,13 @@ def _write(key: str, value) -> None:
 
 def get_models() -> dict:
     value = _read(MODELS_KEY, {}) or {}
-    return {"custom": list(value.get("custom", [])), "off": list(value.get("off", []))}
+    return {"custom": list(value.get("custom", [])), "off": list(value.get("off", [])),
+            "paid_auto": bool(value.get("paid_auto", False))}
 
 
 def save_models(value: dict) -> None:
-    _write(MODELS_KEY, {"custom": value.get("custom", []), "off": sorted(set(value.get("off", [])))})
+    _write(MODELS_KEY, {"custom": value.get("custom", []), "off": sorted(set(value.get("off", []))),
+                        "paid_auto": bool(value.get("paid_auto", False))})
 
 
 def get_custom_voices() -> list:

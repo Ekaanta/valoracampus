@@ -14,7 +14,9 @@ import { micLevel, voiceLevel } from './voice.js'
  *   pauses between words and sentences calm it down
  * - done: the inner spheres fade out, the sphere settles and breathes gently
  * - at rest: light and dark patches drift, and now and then a soft pulse of
- *   light runs through the network like current
+ *   light runs through the network like current; faint rings pulse outward
+ * - touch: swiping over the sphere rotates it (the inner spheres too); after
+ *   letting go it keeps turning a little and settles back
  * Added for Simon: while working, the current pulses run more often; while
  * listening, the sphere breathes a little stronger.
  * ========================================================================== */
@@ -23,6 +25,7 @@ export const SPHERE = {
   linkDistance: 0.03, // squared distance up to which two nodes are linked (bigger = more lines)
   glitter: 2400, // fine sparkle dust close to the surface
   rays: 40, // faint light rays behind the sphere
+  rings: 6, // faint rings that pulse outward around the sphere, each with a bright dot
   radius: 290, // sphere radius inside the 1000 x 1000 box
   grow: 46, // extra radius at full voice
   spin: 0.28, // rotation speed
@@ -38,6 +41,7 @@ export const SPHERE = {
     line: [140, 185, 255], // network lines
     innerLine: [180, 215, 255],
     ray: [110, 150, 255],
+    ring: [90, 150, 255],
     cross: 'rgb(220,235,255)', // the little star crosses on big sparkles
     sprite: ['rgba(255,255,255,1)', 'rgba(200,220,255,.85)', 'rgba(80,130,255,.2)'], // glowing dot: centre → edge
     glow: 1, // strength of the rim glow
@@ -49,6 +53,7 @@ export const SPHERE = {
     line: [25, 75, 190],
     innerLine: [40, 95, 210],
     ray: [60, 110, 220],
+    ring: [60, 110, 220],
     cross: 'rgb(30,80,190)',
     sprite: ['rgba(20,60,170,1)', 'rgba(40,95,205,.8)', 'rgba(80,130,255,.18)'],
     glow: 0.55,
@@ -81,9 +86,11 @@ function links(p, th) {
   return Uint16Array.from(e)
 }
 
-/** Point counts shrink on small screens (a tiny sphere does not need 1150 nodes). */
+/** Point counts shrink only for small spheres (the one in the text-mode header). */
+const detail = (size) => (size < 130 ? 0.2 : size < 150 ? 0.6 : 1)
+
 function buildModel(size) {
-  const k = size < 130 ? 0.2 : size < 320 ? 0.6 : 1
+  const k = detail(size)
   const n = Math.round(SPHERE.points * k)
   const P = fib(n)
   const E = links(P, SPHERE.linkDistance * (SPHERE.points / n))
@@ -125,6 +132,8 @@ export default function Sphere({ state = 'idle' }) {
   const canvasRef = useRef(null)
   const stateRef = useRef(state)
   stateRef.current = state
+  // swiping rotates the sphere: yaw / pitch offsets with a little momentum after letting go
+  const spin = useRef({ on: false, moved: 0, lx: 0, ly: 0, vy: 0, vp: 0, yaw: 0, pit: 0 })
 
   useEffect(() => {
     const c = canvasRef.current
@@ -151,7 +160,7 @@ export default function Sphere({ state = 'idle' }) {
       c.height = Math.round(H * dpr)
       c.style.width = `${W}px`
       c.style.height = `${H}px`
-      const k = S < 130 ? 0.2 : S < 320 ? 0.6 : 1
+      const k = detail(S)
       if (!model || model.k !== k) model = buildModel(S)
       paint?.()
     }
@@ -204,11 +213,28 @@ export default function Sphere({ state = 'idle' }) {
       x.clearRect(0, 0, W, H)
       x.setTransform(scale * dpr, 0, 0, scale * dpr, ((W - S) / 2) * dpr, ((H - S) / 2) * dpr)
 
+      const d = spin.current
+      if (!d.on) { d.yaw += d.vy; d.pit += d.vp; d.vy *= 0.95; d.vp *= 0.95; d.pit *= 0.99 }
+      d.pit = Math.max(-1.1, Math.min(1.1, d.pit))
       const R = SPHERE.radius + amp * SPHERE.grow
-      const ry = T * SPHERE.spin + amp * 0.06
-      const rx = 0.3 + Math.sin(T * 0.2) * 0.12
+      const ry = T * SPHERE.spin + amp * 0.06 + d.yaw
+      const rx = 0.3 + Math.sin(T * 0.2) * 0.12 + d.pit
       const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx)
       x.globalCompositeOperation = pal.blend
+
+      if (big) { // faint rings that pulse outward (Tron-like), each with a bright dot running along it
+        for (let k = 0; k < SPHERE.rings; k++) {
+          const f = (T * 0.12 + k / SPHERE.rings) % 1, rr = R * (0.95 + f * 0.75)
+          const al = Math.sin(f * Math.PI) * (0.065 + amp * 0.04)
+          x.strokeStyle = rgba(pal.ring, al * pal.alpha)
+          x.lineWidth = (1 + (1 - f) * 1.5) * boost
+          x.beginPath(); x.arc(CX, CX, rr, 0, 7); x.stroke()
+          const an = T * 0.5 + k * 1.7, px = CX + Math.cos(an) * rr, py = CX + Math.sin(an) * rr, s = 9 * (1 - f * 0.5)
+          x.globalAlpha = Math.min(1, al * 3)
+          x.drawImage(sprite, px - s, py - s, s * 2, s * 2)
+          x.globalAlpha = 1
+        }
+      }
 
       // soft multi-step glow: almost dark inside, bright rim
       const a0 = amp * 0.12, F = R * 1.25, gl = pal.glow
@@ -247,7 +273,7 @@ export default function Sphere({ state = 'idle' }) {
       if (vis > 0.01) {
         for (const s of IS) {
           const rs = R * s.rad * (0.8 + 0.2 * vis + 0.03 * Math.sin(T * 0.8 + s.ph) + sm * 0.45)
-          const iy = T * s.spd, ix = s.tilt + Math.sin(T * 0.3 + s.ph) * 0.2
+          const iy = T * s.spd + d.yaw, ix = s.tilt + Math.sin(T * 0.3 + s.ph) * 0.2 + d.pit
           const icy = Math.cos(iy), isy = Math.sin(iy), icx = Math.cos(ix), isx = Math.sin(ix)
           const Q = s.p.map((p) => { const r = rot(p, 1 + def(p) * 0.25, icy, isy, icx, isx); return [CX + r[0] * rs, CX + r[1] * rs, r[2]] })
           x.lineWidth = 0.6 * boost
@@ -369,8 +395,26 @@ export default function Sphere({ state = 'idle' }) {
     }
   }, [])
 
+  const down = (e) => {
+    const d = spin.current
+    Object.assign(d, { on: true, moved: 0, lx: e.clientX, ly: e.clientY, vy: 0, vp: 0 })
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* not supported */ }
+  }
+  const move = (e) => {
+    const d = spin.current
+    if (!d.on) return
+    const dx = e.clientX - d.lx, dy = e.clientY - d.ly
+    d.lx = e.clientX; d.ly = e.clientY
+    d.moved += Math.abs(dx) + Math.abs(dy)
+    d.yaw += dx * 0.012; d.pit += dy * 0.01; d.vy = dx * 0.012; d.vp = dy * 0.01
+  }
+  const up = () => { spin.current.on = false }
+  // a swipe only turns the sphere; a tap still starts or ends the conversation
+  const click = (e) => { if (spin.current.moved > 8) { e.stopPropagation(); e.preventDefault() } }
+
   return (
-    <span ref={wrapRef} className={`reactor reactor-${state}`}>
+    <span ref={wrapRef} className={`reactor reactor-${state}`} onPointerDown={down} onPointerMove={move}
+          onPointerUp={up} onPointerCancel={up} onClickCapture={click}>
       <canvas ref={canvasRef} aria-hidden="true" />
     </span>
   )

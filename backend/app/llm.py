@@ -109,6 +109,7 @@ class LLMRouter:
         self._custom: dict[str, Provider] = {}  # models the administrator added in the app
         self._order: list[str] = []
         self._off: set[str] = set()  # switched off by the administrator
+        self._paid_auto = False  # the administrator allows paid models without asking (subscription / credit)
         self._synced = 0.0
         self.builtin: list[Provider] = []  # providers from the server configuration (.env / Vercel)
         if settings.freellmapi_key:
@@ -169,6 +170,7 @@ class LLMRouter:
         self._custom = fresh
         self._order = [c["id"] for c in cfg["custom"]]
         self._off = set(cfg["off"])
+        self._paid_auto = cfg.get("paid_auto", False)
 
     def _added(self) -> list[Provider]:
         return [self._custom[i] for i in self._order if i in self._custom]
@@ -210,8 +212,10 @@ class LLMRouter:
         ready = [p for p in free if p.cooldown_until <= now]
         cooling = [p for p in free if p.cooldown_until > now]
         order = ready + cooling  # cooling providers are still tried as a last free resort
-        if allow_paid:
-            order += self.paid_list
+        if allow_paid or self._paid_auto:
+            paid = self.paid_list
+            first = [] if light else [p for p in paid if p.first]  # background work never starts on a paid model
+            order = first + order + [p for p in paid if p not in first]
         return order
 
     def _ok(self, p: Provider) -> None:
@@ -228,7 +232,7 @@ class LLMRouter:
 
     def _exhausted(self, errors: list[str], allow_paid: bool, limited: list | None = None):
         paid = self.paid
-        if paid and not allow_paid:
+        if paid and not (allow_paid or self._paid_auto):
             raise PaidApprovalRequired(paid, "All free AI providers are unavailable right now: "
                                        + " | ".join(errors))
         only_limits = bool(limited) and len(limited) == len(errors)

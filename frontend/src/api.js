@@ -72,6 +72,14 @@ export async function streamChat(body, onEvent, signal) {
   }
 }
 
+/** A file attached in the chat: the server keeps its text. Returns { id, name, kind, chars, readable }. */
+export async function uploadFile(file) {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const res = await check(await fetch('/api/files', { method: 'POST', headers: { Authorization: `Bearer ${getToken() || ''}` }, body: form }))
+  return res.json()
+}
+
 /** Simon's voice for one piece of text: MP3 (standard voice) or streamed raw PCM (Fish Audio). */
 export async function ttsFetch(text, lang, voiceKey, speed) {
   const body = JSON.stringify({ text, lang, voice_key: voiceKey, speed })

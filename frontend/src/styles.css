@@ -619,3 +619,63 @@ input, select, textarea { border-radius: 10px; }
   .welcome .reactor-stage { padding-top: 8px; }
 }
 .form-grid { align-items: start; }
+
+/* ============================================================ client design, round 4
+   Bigger icons in the input box, even spacing, no coloured borders on the input box, a voice screen that
+   always fits (the sphere takes the space that is left; nothing scrolls), compact text-mode header,
+   minimal top bar on phones, files in the input box. */
+.composer { padding: 10px 16px 16px; }
+.composer-box { gap: 6px; padding: 10px 10px 8px; }
+.composer-box, .composer-box:focus-within { border-color: var(--line-2); box-shadow: none; }
+.composer textarea { font-size: 16.5px; padding: 6px 10px 2px; }
+.composer-row { gap: 6px; }
+.cbtn { width: 46px; height: 46px; color: var(--ink-2); }
+.cbtn.rec, .cbtn.on { color: var(--ink); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line-2); animation: none; }
+.cbtn.rec { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: inset 0 0 0 1px var(--ink-3), 0 0 0 5px color-mix(in srgb, var(--ink) 8%, transparent); } }
+.composer .send { width: 46px; height: 46px; }
+.voice-chip { height: 38px; max-width: 170px; padding: 0 12px 0 15px; gap: 6px; font-size: 13px; }
+
+.attach-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 0; }
+.attach-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 32px; padding: 0 6px 0 11px; border: 1px solid var(--line-2); border-radius: 99px; background: var(--panel-2); font-size: 13px; color: var(--ink); }
+.attach-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip .icon { flex: none; color: var(--ink-2); }
+.attach-chip.bad { border-color: color-mix(in srgb, var(--amber) 55%, transparent); color: var(--amber); }
+.attach-chip button { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--ink-3); }
+.attach-chip button:hover { color: var(--ink); background: var(--field); }
+.msg-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.msg-files .attach-chip { padding-right: 12px; }
+.spin { width: 13px; height: 13px; flex: none; border: 2px solid var(--line-2); border-top-color: var(--ink); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* voice screen: the sphere fills what is left, so the text box and the input are always fully visible */
+.core.welcome .core-body { overflow: hidden; }
+.welcome .reactor-stage { flex: 1 1 auto; min-height: 0; justify-content: center; padding: 10px 16px 4px; }
+.welcome .reactor-frame { flex: 1 1 auto; height: auto; min-height: 140px; max-height: 480px; margin-bottom: -22px; }
+.welcome .stage-text { flex: none; gap: 12px; margin-top: 0; }
+.reactor { touch-action: none; }
+
+/* text mode: a small sphere and the state, centred */
+.core.live { --rs: 60px; }
+.live .reactor-stage { flex-direction: row; justify-content: center; align-items: center; gap: 12px; padding: 10px 16px; }
+.live .reactor-frame { width: var(--rs); height: var(--rs); }
+.live .stage-text { flex: none; margin: 0; align-items: center; }
+.live .states span:not(.on) { display: none; }
+
+.lang-chip { display: none; }
+.seg-row { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 12px 14px; }
+.seg-row .btn.on { border-color: var(--hud); color: var(--hud-text); background: var(--accent-soft); }
+.paid-auto { padding: 0 12px 12px; align-items: flex-start; }
+.paid-auto input { margin-top: 2px; }
+
+@media (max-width: 1199px) {
+  .tabbar button { letter-spacing: .06em; font-size: 8.5px; }
+  .menu-fold { height: 30px; }
+  .composer { padding-bottom: 12px; }
+}
+@media (max-width: 899px) {
+  .topbar { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: env(safe-area-inset-top) 10px 0 12px; }
+  .wordmark, .clock, .lang-btn, .theme-btn, .user-btn { display: none; }
+  .lang-chip { display: inline-grid; place-items: center; height: 36px; min-width: 48px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); font: 600 12.5px var(--mono); letter-spacing: .14em; color: var(--hud-text); }
+  .newchat-btn { width: 46px; height: 46px; margin-left: auto; color: var(--ink); }
+}

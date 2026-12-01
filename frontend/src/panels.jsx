@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
+import { useTheme } from './theme.js'
 import Icon from './icons.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
@@ -178,6 +179,7 @@ export function AccountPanel({ me, onBack, onAdmin }) {
     }
   }
   const logout = () => { setToken(null); location.reload() }
+  const [theme, toggleTheme] = useTheme()
   return (
     <div className="view">
       <ViewHead title={t('accTitle')} code={t('accCode')} onBack={onBack}>{t('accSub')}</ViewHead>
@@ -187,6 +189,12 @@ export function AccountPanel({ me, onBack, onAdmin }) {
           <div><dt>{t('username')}</dt><dd>{me?.username}</dd></div>
           <div><dt>{t('roleLabel')}</dt><dd>{roleName(me?.role)}</dd></div>
         </dl>
+      </Panel>
+      <Panel title={t('appearance')}>
+        <div className="seg-row">
+          <button className={theme === 'dark' ? 'btn on' : 'btn'} onClick={() => theme !== 'dark' && toggleTheme()}>{t('darkTheme')}</button>
+          <button className={theme === 'light' ? 'btn on' : 'btn'} onClick={() => theme !== 'light' && toggleTheme()}>{t('lightTheme')}</button>
+        </div>
       </Panel>
       <Panel title={t('changePw')}>
         <form className="form-grid" onSubmit={save}>
@@ -225,7 +233,7 @@ function ModelsSection() {
   if (!data) return null
   const choose = (id) => {
     const p = data.presets.find((x) => x.id === id) || data.presets[0]
-    setDraft({ preset: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', first: false, paid: false, key_url: p.key_url, hint: p.hint })
+    setDraft({ preset: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', first: false, paid: p.free === false, key_url: p.key_url, hint: p.hint })
     setTests((s) => ({ ...s, draft: null }))
     setMsg(null)
   }
@@ -256,6 +264,13 @@ function ModelsSection() {
   return (
     <Panel title={t('modelsTitle')} meta={data.models.filter((m) => m.enabled).length}>
       <p className="panel-note">{t('modelsSub')}</p>
+      <label className="check paid-auto">
+        <input type="checkbox" checked={!!data.paid_auto} onChange={async (e) => {
+          const on = e.target.checked
+          try { await api('/admin/models/options', { method: 'PUT', body: { paid_auto: on } }); setData({ ...data, paid_auto: on }) } catch (x) { alert(x.message) }
+        }} />
+        <span>{t('paidAuto')}</span>
+      </label>
       <ul className="user-list model-list">
         {data.models.map((m) => (
           <li key={m.key} className={m.enabled ? '' : 'off'}>
@@ -263,13 +278,13 @@ function ModelsSection() {
             <span className="user-main">
               <b>{m.name}</b>
               <small>{m.model}</small>
-              <small>{[m.custom ? t('addedTag') : t('builtIn'), m.custom && m.first && !m.paid && t('firstTag'), m.paid && t('paidTag'),
+              <small>{[m.custom ? t('addedTag') : t('builtIn'), m.custom && m.first && t('firstTag'), m.paid && t('paidTag'),
                 m.key_hint && `${t('f_key')} ${m.key_hint}`, !m.enabled && t('offTag')].filter(Boolean).join(' · ')}</small>
               <TestResult r={tests[m.key]} />
             </span>
             <span className="user-actions">
               <button className="btn small" onClick={() => test(m.key, { key: m.key })}>{t('testModel')}</button>
-              {m.custom && !m.paid && <button className="btn small" onClick={() => change(m, { first: !m.first })}>{m.first ? t('useLater') : t('useFirst')}</button>}
+              {m.custom && <button className="btn small" onClick={() => change(m, { first: !m.first })}>{m.first ? t('useLater') : t('useFirst')}</button>}
               <button className="btn small" onClick={() => change(m, { enabled: !m.enabled })}>{m.enabled ? t('turnOff') : t('turnOn')}</button>
               {m.custom && <button className="icon-btn danger" onClick={() => remove(m)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={16} /></button>}
             </span>
