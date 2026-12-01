@@ -602,7 +602,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     talkRef.current = true
     setTalk(true)
     setInterim('')
-    if (!busyRef.current && !talkState.current.speakingSince) setOrb('listening')
+    if (!busyRef.current && !talkState.current.speakingSince) setOrb(mutedRef.current ? 'idle' : 'listening')
     const m = await openMic({ onSpeech: userStarts, onUtterance: userSaid })
     if (!talkRef.current) { m?.close(); return } // ended meanwhile
     if (!m) { // no microphone access: listen once the browser's way (it shows why)
@@ -611,6 +611,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       return startListening()
     }
     mic.current = m
+    if (mutedRef.current) { m.setMuted(true); setInterim(t('mutedNote')) } // started while muted
     armClose()
   }
 
@@ -624,17 +625,17 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     ts.parts = []
     ts.interrupted = null
     ts.replaceLast = false
-    mutedRef.current = false
-    setMutedState(false)
     setInterim('')
     if (!busyRef.current && !ts.speakingSince) setOrb('idle')
   }
 
+  // Mute: Simon does not listen until unmuted (also when a conversation is started while muted).
   const toggleMute = () => {
     const on = !mutedRef.current
     mutedRef.current = on
     setMutedState(on)
     mic.current?.setMuted(on)
+    if (!talkRef.current) return
     setInterim(on ? t('mutedNote') : '')
     if (!busyRef.current && !talkState.current.speakingSince) setOrb(on ? 'idle' : 'listening')
   }
@@ -1049,17 +1050,16 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
             <VoiceChip voices={voices} onPreview={() => speakAgain(t('voiceSample'))} />
             <span className="grow" />
-            {talk ? ( /* in a conversation the mic mutes and unmutes, like in a phone call */
-              <button type="button" className={muted ? 'cbtn on' : 'cbtn'} onClick={toggleMute}
+            {(voiceView || talk || muted) && ( /* Simon's listening: mute / unmute */
+              <button type="button" className={muted ? 'cbtn muted' : 'cbtn'} onClick={toggleMute}
                       aria-label={muted ? t('unmute') : t('mute')} aria-pressed={muted} title={muted ? t('unmute') : t('mute')}>
-                <Icon name={muted ? 'micOff' : 'mic'} size={22} />
-              </button>
-            ) : (
-              <button type="button" className={dictating ? 'cbtn rec' : 'cbtn'} onClick={toggleDictation}
-                      aria-label={dictating ? t('dictateStop') : t('dictate')} title={dictating ? t('dictateStop') : t('dictate')}>
-                <Icon name={dictating ? 'check' : 'mic'} size={22} />
+                <Icon name="micOff" size={22} />
               </button>
             )}
+            <button type="button" className={dictating ? 'cbtn rec' : 'cbtn'} onClick={toggleDictation}
+                    aria-label={dictating ? t('dictateStop') : t('dictate')} title={dictating ? t('dictateStop') : t('dictate')}>
+              <Icon name={dictating ? 'check' : 'mic'} size={22} />
+            </button>
             {canSend ? (
               <button className="send" disabled={busy} aria-label={t('send')} title={t('send')}><Icon name="arrowUp" size={22} /></button>
             ) : voiceMode || (empty && mode === 'voice') ? (
