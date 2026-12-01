@@ -371,6 +371,34 @@ def _route(args: dict, ctx: ToolContext) -> dict:
     return {"shown_to_user": True, "url": url}
 
 
+# --------------------------------------------------------------------- pictures
+@tool("create_image",
+      "Create (generate) a picture and show it to the user: photos, illustrations, logos, drawings, posters, "
+      "wallpapers. Use it whenever the user asks you to draw, paint, design, generate or create an image. "
+      "Write the prompt in English and in detail: subject, style, lighting, colours, mood, composition. "
+      "Free service; it takes a few seconds.",
+      {"prompt": {"type": "string", "description": "detailed English description of the picture"},
+       "shape": {"type": "string", "enum": ["square", "landscape", "portrait"], "description": "default square"}},
+      ["prompt"])
+def _create_image(args: dict, ctx: ToolContext) -> dict:
+    import secrets
+
+    from . import media
+    from .db import Picture
+    made = media.generate_image(args["prompt"], args.get("shape") or "square")
+    if not made:
+        return {"error": "No free image service is reachable right now. Ask the user to try again in a minute."}
+    data, mime, service = made
+    key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=key, user_id=ctx.user_id, prompt=args["prompt"][:2000], mime=mime, data=data))
+        s.commit()
+    ctx.ui.append({"type": "image", "url": f"/api/media/{key}", "prompt": args["prompt"][:300], "service": service})
+    log_activity("image_created", f"Picture created ({service})", {"prompt": args["prompt"][:300]}, user_id=ctx.user_id)
+    return {"shown_to_user": True, "service": service,
+            "note": "The picture is already visible to the user. Briefly say what you made; do not describe a link."}
+
+
 # --------------------------------------------------------------------- reminders
 def _parse_local(when: str) -> datetime:
     dt = datetime.fromisoformat(when.strip().replace("Z", "+00:00"))

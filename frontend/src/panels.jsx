@@ -233,7 +233,7 @@ function ModelsSection() {
   if (!data) return null
   const choose = (id) => {
     const p = data.presets.find((x) => x.id === id) || data.presets[0]
-    setDraft({ preset: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', first: false, paid: p.free === false, key_url: p.key_url, hint: p.hint })
+    setDraft({ preset: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', first: false, paid: p.free === false, vision: false, key_url: p.key_url, hint: p.hint })
     setTests((s) => ({ ...s, draft: null }))
     setMsg(null)
   }
@@ -252,8 +252,8 @@ function ModelsSection() {
   const add = async (e) => {
     e.preventDefault()
     try {
-      const { name, base_url, api_key, model, first, paid } = draft
-      const r = await api('/admin/models', { method: 'POST', body: { name, base_url, api_key, model, first, paid } })
+      const { name, base_url, api_key, model, first, paid, vision } = draft
+      const r = await api('/admin/models', { method: 'POST', body: { name, base_url, api_key, model, first, paid, vision } })
       setData({ ...data, models: r.models })
       setDraft(null)
       setMsg({ text: t('modelAdded') })
@@ -278,7 +278,7 @@ function ModelsSection() {
             <span className="user-main">
               <b>{m.name}</b>
               <small>{m.model}</small>
-              <small>{[m.custom ? t('addedTag') : t('builtIn'), m.custom && m.first && t('firstTag'), m.paid && t('paidTag'),
+              <small>{[m.custom ? t('addedTag') : t('builtIn'), m.custom && m.first && t('firstTag'), m.paid && t('paidTag'), m.vision && t('visionTag'),
                 m.key_hint && `${t('f_key')} ${m.key_hint}`, !m.enabled && t('offTag')].filter(Boolean).join(' · ')}</small>
               <TestResult r={tests[m.key]} />
             </span>
@@ -307,6 +307,7 @@ function ModelsSection() {
             {draft.key_url && <a className="field-link" href={draft.key_url} target="_blank" rel="noreferrer">{t('getKey')}</a>}</label>
           <label className="check wide"><input type="checkbox" checked={draft.first} onChange={(e) => set({ first: e.target.checked })} /><span>{t('f_first')}</span></label>
           <label className="check wide"><input type="checkbox" checked={draft.paid} onChange={(e) => set({ paid: e.target.checked })} /><span>{t('f_paid')}</span></label>
+          <label className="check wide"><input type="checkbox" checked={draft.vision} onChange={(e) => set({ vision: e.target.checked })} /><span>{t('f_vision')}</span></label>
           <div className="form-actions">
             <button type="button" className="btn" disabled={!draft.base_url || !draft.model}
                     onClick={() => test('draft', { base_url: draft.base_url, api_key: draft.api_key, model: draft.model })}>{t('testModel')}</button>

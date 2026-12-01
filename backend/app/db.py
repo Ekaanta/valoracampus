@@ -2,7 +2,7 @@
 import os
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, create_engine, inspect, text
+from sqlalchemy import JSON, DateTime, ForeignKey, LargeBinary, String, Text, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -76,6 +76,18 @@ class Attachment(Base):
     kind: Mapped[str] = mapped_column(String(20))  # pdf | docx | text | image | other
     size: Mapped[int] = mapped_column(default=0)
     text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Picture(Base):
+    """A picture Simon created. Served at /api/media/<key> (the key cannot be guessed)."""
+    __tablename__ = "pictures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    mime: Mapped[str] = mapped_column(String(30), default="image/jpeg")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

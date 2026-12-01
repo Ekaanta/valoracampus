@@ -21,13 +21,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import OperationalError
 
-from . import files, store, tools
+from . import files, media, store, tools
 from . import voice as fish
 from .accounts import (admin_user, check_password, claim_existing_data, create_user, current_user, hash_password,
                        issue_token, public, users_exist, valid_password)
 from .agent import ensure_conversation, run_turn, save_message
 from .config import settings
-from .db import (ActivityLog, Attachment, Conversation, Memory, Message, PendingAction, Reminder, SessionLocal, User,
+from .db import (ActivityLog, Attachment, Conversation, Memory, Message, PendingAction, Picture, Reminder, SessionLocal, User,
                  init_db, log_activity, utcnow)
 from .llm import router, test_model
 
@@ -445,7 +445,7 @@ async def tts(body: TTSIn, user: User = Depends(current_user)):
 
 
 @app.post("/api/files")
-async def upload_file(file: UploadFile = File(...), user: User = Depends(current_user)):
+async def upload_file(file: UploadFile = File(...), language: str | None = Form(None), user: User = Depends(current_user)):
     """A file attached in the chat: its text is read and kept for the conversation (no file storage)."""
     data = await file.read()
     if len(data) > files.MAX_BYTES:
@@ -455,12 +455,30 @@ async def upload_file(file: UploadFile = File(...), user: User = Depends(current
         kind, text = await asyncio.to_thread(files.extract, name, data, file.content_type or "")
     except Exception:
         raise HTTPException(400, "This file could not be read")
+    service = ""
+    if kind == "image":  # a vision model describes it once; any AI model can then answer about it
+        text, service = await asyncio.to_thread(media.describe_image, data, file.content_type or "image/jpeg",
+                                                settings.lang(language))
     text = text.strip()[:files.MAX_CHARS]
     with SessionLocal() as s:
         a = Attachment(user_id=user.id, name=name, kind=kind, size=len(data), text=text)
         s.add(a)
         s.commit()
-    return {"id": a.id, "name": name, "kind": kind, "chars": len(text), "readable": bool(text) or kind == "image"}
+    return {"id": a.id, "name": name, "kind": kind, "chars": len(text), "readable": bool(text) or kind == "image",
+            "seen_by": service}
+
+
+@app.get("/api/media/{key}")
+def media_file(key: str):
+    """A picture Simon created (public by its unguessable key, so it also works in <img> and downloads)."""
+    with SessionLocal() as s:
+        pic = s.scalars(select(Picture).where(Picture.key == key)).first()
+    if not pic:
+        raise HTTPException(404, "Not found")
+    ext = pic.mime.split("/")[-1]
+    return Response(content=pic.data, media_type=pic.mime, headers={
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Content-Disposition": f'inline; filename="simon-{pic.id}.{ext}"'})
 
 
 @app.post("/api/stt")
@@ -600,6 +618,7 @@ class ModelIn(BaseModel):
     model: str = Field(..., min_length=1, max_length=160)
     paid: bool = False  # paid models are only used after the user approved it in the app
     first: bool = False  # try before the built-in models
+    vision: bool = False  # can read pictures: also used to describe attached images
     cost_note: str = Field("", max_length=120)
 
 
@@ -619,7 +638,7 @@ def _model_rows() -> list[dict]:
     rows = []
     for p in router.everything():
         rows.append({"key": p.key, "name": p.name, "model": p.model, "base_url": p.base_url, "paid": p.paid,
-                     "custom": p.custom, "first": p.first, "enabled": router.is_on(p),
+                     "custom": p.custom, "first": p.first, "vision": p.vision, "enabled": router.is_on(p),
                      "key_hint": f"…{p.api_key[-4:]}" if p.custom and len(p.api_key) >= 8 else "",
                      "ok_count": p.ok_count, "fail_count": p.fail_count, "last_error": p.last_error,
                      "cooling_down": p.cooldown_until > time.time()})
@@ -662,7 +681,7 @@ def admin_add_model(body: ModelIn, admin: User = Depends(admin_user)):
     cfg = store.get_models()
     cfg["custom"].append({"id": secrets.token_hex(4), "name": name, "base_url": _clean_url(body.base_url),
                           "api_key": body.api_key.strip(), "model": body.model.strip(), "paid": body.paid,
-                          "first": body.first, "cost_note": body.cost_note.strip()})
+                          "first": body.first, "vision": body.vision, "cost_note": body.cost_note.strip()})
     store.save_models(cfg)
     router.refresh(force=True)
     log_activity("admin", f"AI model added: {name} ({body.model.strip()})", user_id=admin.id)

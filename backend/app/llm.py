@@ -37,6 +37,7 @@ class Provider:
     key: str = ""  # stable id: the name for built-in providers, "c:<id>" for models the administrator added
     custom: bool = False
     first: bool = False  # an added model the administrator wants tried before the built-in ones
+    vision: bool = False  # an added model that can read pictures (used to describe attached images)
     sig: tuple = ()
     ok_count: int = 0
     fail_count: int = 0
@@ -166,6 +167,7 @@ class LLMRouter:
                 p = Provider(c["name"], c["base_url"], c.get("api_key", ""), c["model"], paid=bool(c.get("paid")),
                              cost_note=c.get("cost_note", ""), timeout=60, key="c:" + c["id"], custom=True, sig=sig)
             p.first = bool(c.get("first"))
+            p.vision = bool(c.get("vision"))
             fresh[c["id"]] = p
         self._custom = fresh
         self._order = [c["id"] for c in cfg["custom"]]

@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     # OVHcloud AI Endpoints (EU): free without any key, but only about 2 requests per minute per model
     ovh_url: str = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
     ovh_model: str = "gpt-oss-120b,gpt-oss-20b"  # comma list, each model has its own limit; "" = off
+    # pictures (see app/media.py): models that read images, and one that creates them ("" = off)
+    vision_model_groq: str = "qwen/qwen3.8-27b"  # Groq's vision model (Dec 2026, see console.groq.com/docs/vision)
+    vision_model_ovh: str = "Qwen2.5-VL-72B-Instruct"
+    image_model_ovh: str = "stable-diffusion-xl-base-v10"
     # 3) Ollama: local models on the server (leave empty where no Ollama runs)
     ollama_url: str = "http://127.0.0.1:11434/v1"
     ollama_model: str = ""

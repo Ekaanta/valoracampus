@@ -35,6 +35,9 @@ One responsive web app (installable as an app) for iPhone, Android, tablets, Win
   his answer you heard. Another tap ends the conversation. When you ask by voice he says a short phrase
   at once ("Moment.") while he works out the answer; the microphone can be muted during a conversation.
 - Files in the chat: PDF, Word (.docx) and text files – Simon reads them and answers questions about them
+- Pictures: attached pictures are read by a free vision model (Groq Qwen 3.8 with the Groq key, models marked
+  "reads pictures" in the administration, OVHcloud Qwen2.5-VL without a key, or Gemini); Simon can also create
+  pictures (Pollinations FLUX, OVHcloud Stable Diffusion XL – both free, no key) – see `backend/app/media.py`
 - Long memory: facts about the user (up to 150), the last 24 messages of a conversation and a running
   summary of everything older
 - Persistent memory, synced across devices (everything is stored on the server)
