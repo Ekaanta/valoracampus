@@ -688,3 +688,12 @@ input, select, textarea { border-radius: 10px; }
 .msg-thumb { width: 132px; max-height: 132px; object-fit: cover; border-radius: 14px; border: 1px solid var(--line-2); }
 .chip-thumb { width: 22px; height: 22px; flex: none; border-radius: 6px; object-fit: cover; }
 .feed .kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* voice mode: a created picture in the sphere's place; the text-mode button sits inside the text box */
+.pic-stage { position: relative; flex: 1 1 auto; width: 100%; min-height: 140px; max-height: 480px; margin-bottom: 10px; }
+.pic-frame { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.pic-frame img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 18px; border: 1px solid var(--line-2); box-shadow: 0 22px 50px -24px rgba(0, 0, 0, .55); background: var(--panel-2); }
+.pic-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 8px; }
+.pic-actions .cbtn { width: 40px; height: 40px; background: var(--panel-solid); border: 1px solid var(--line-2); color: var(--ink); text-decoration: none; }
+.voice-strip .vs-card { position: absolute; top: 8px; right: 8px; left: auto; bottom: auto; transform: none; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 50%; }
+.voice-strip:has(.vs-card) .vs-user { padding: 0 34px; }
