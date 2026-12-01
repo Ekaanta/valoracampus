@@ -596,7 +596,7 @@ MODEL_PRESETS = [
     {"id": "cerebras", "name": "Cerebras", "base_url": "https://api.cerebras.ai/v1",
      "model": "gpt-oss-120b", "key_url": "https://cloud.cerebras.ai", "free": True},
     {"id": "gemini", "name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-     "model": "gemini-flash-latest", "key_url": "https://aistudio.google.com/apikey", "free": True},
+     "model": "gemini-flash-lite-latest", "key_url": "https://aistudio.google.com/apikey", "free": True},
     {"id": "mistral", "name": "Mistral", "base_url": "https://api.mistral.ai/v1",
      "model": "mistral-small-latest", "key_url": "https://console.mistral.ai/api-keys", "free": True},
     {"id": "openai", "name": "OpenAI (paid)", "base_url": "https://api.openai.com/v1",

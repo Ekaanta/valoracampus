@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     groq_backup_model: str = "openai/gpt-oss-20b"  # own rate limit; "" turns it off
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-flash-latest"
+    gemini_model: str = "gemini-flash-lite-latest"  # fast (about 1.5 s, also reads images); "gemini-flash-latest" can hang
     openrouter_api_key: str = ""
     openrouter_model: str = ""  # e.g. a ":free" model id from openrouter.ai/models
     cloudflare_account_id: str = ""  # Cloudflare Workers AI: free 10,000 neurons per day
