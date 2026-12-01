@@ -402,6 +402,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const [muted, setMutedState] = useState(false)
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
+  const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
   const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
   // voice: the sphere stays large and only the current words show below it; text: the full chat
   const [mode, setModeState] = useState(() => { try { return localStorage.getItem('simon_mode') || 'voice' } catch { return 'voice' } })
@@ -849,6 +850,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const lastAi = [...messages].reverse().find((m) => m.role === 'assistant')
   const voiceView = mode === 'voice' // the large sphere with the text box (also before the first question)
   const greetText = `${greeting()}${me?.display_name ? `, ${me.display_name}` : ''}. ${t('online2')}`
+  // voice mode: a picture Simon just created is shown where the sphere is (× brings the sphere back)
+  const picture = voiceView && !empty ? lastAi?.cards?.find((c) => c.type === 'image') : null
+  const showPic = picture && picture.url !== hiddenPic
   const canSend = !!input.trim() || attached.some((a) => a.state === 'ok')
 
   // the round button on the right of the composer: send (when there is text), else switch voice <-> text
@@ -859,9 +863,23 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     <div className={empty || voiceMode ? 'core welcome' : 'core live'}>
       <div className="core-body">
         <section className="reactor-stage" aria-label="Simon">
-          <button className="reactor-frame" onClick={micClick} aria-label={hint} title={hint}>
-            <Sphere state={orb} />
-          </button>
+          {showPic ? (
+            <div className="pic-stage">
+              <a className="pic-frame" href={picture.url} target="_blank" rel="noreferrer" title={t('openPicture')}>
+                <img src={picture.url} alt={picture.prompt || ''} />
+              </a>
+              <div className="pic-actions">
+                <a className="cbtn" href={picture.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={20} /></a>
+                <button type="button" className="cbtn" onClick={() => setHiddenPic(picture.url)} aria-label={t('backToSphere')} title={t('backToSphere')}>
+                  <Icon name="x" size={20} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="reactor-frame" onClick={micClick} aria-label={hint} title={hint}>
+              <Sphere state={orb} />
+            </button>
+          )}
           <div className="stage-text">
             {(empty || voiceView) && <p className="core-name" aria-hidden="true">SIMON</p>}
             <div className="pill-row">
@@ -1062,14 +1080,15 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
     simon = windowFrom(all, all.length - Math.floor(perLine * lines * 0.85))
   }
   const pending = lastAi?.cards?.some((c) => c.type === 'approval' && c.action?.status === 'pending')
-  const hasCard = pending || lastAi?.cards?.length > 0
+  const hasCard = pending || lastAi?.cards?.some((c) => c.type !== 'image') // pictures show above, in the sphere's place
   return (
     <div ref={box} className={`voice-strip lines-${lines}`} aria-live="polite">
       <p className={interim ? 'vs-user live' : 'vs-user'}>{interim || lastUser?.content || ' '}</p>
       <p className="vs-simon">{simon || hint}</p>
       {hasCard && (
-        <button className={pending ? 'vs-card pending' : 'vs-card'} onClick={onOpenText}>
-          <Icon name={pending ? 'warn' : 'expand'} size={13} /> {pending ? t('approvalInText') : t('cardInText')}
+        <button className={pending ? 'vs-card pending' : 'vs-card'} onClick={onOpenText}
+                aria-label={pending ? t('approvalInText') : t('cardInText')} title={pending ? t('approvalInText') : t('cardInText')}>
+          <Icon name={pending ? 'warn' : 'expand'} size={15} />
         </button>
       )}
     </div>
