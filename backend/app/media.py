@@ -3,7 +3,7 @@
 Reading: a vision model describes the picture and copies every visible text. The description is kept with the
 file, so any AI model (also the text-only free ones) can answer questions about it, also follow-up questions.
 Order: Groq (Qwen 3.8, with the Groq key) -> models the administrator added and marked "reads pictures"
--> OVHcloud Qwen2.5-VL (EU, works without any key, low limit) -> Google Gemini (with a Gemini key).
+-> Google Gemini (with GEMINI_API_KEY) -> OVHcloud Qwen2.5-VL (EU, works without any key, but a low limit).
 
 Creating: Pollinations (FLUX, free, no key, a few seconds) -> OVHcloud Stable Diffusion XL (EU, free without
 a key, about one picture per minute). The picture is kept in the database and shown in the chat.
@@ -41,11 +41,11 @@ def _vision_providers() -> list[Provider]:
         out.append(Provider("Groq vision", "https://api.groq.com/openai/v1", settings.groq_api_key,
                             settings.vision_model_groq, timeout=40))
     out += [p for p in router.everything() if p.vision and router.is_on(p)]  # added by the administrator
-    if settings.ovh_url and settings.vision_model_ovh:
-        out.append(Provider("OVHcloud vision", settings.ovh_url, "", settings.vision_model_ovh, timeout=50, keyless=True))
     if settings.gemini_api_key and settings.gemini_model:
         out.append(Provider("Gemini vision", "https://generativelanguage.googleapis.com/v1beta/openai/",
                             settings.gemini_api_key, settings.gemini_model, timeout=40))
+    if settings.ovh_url and settings.vision_model_ovh:  # last: no key needed, but only a few requests per minute
+        out.append(Provider("OVHcloud vision", settings.ovh_url, "", settings.vision_model_ovh, timeout=50, keyless=True))
     return out
 
 
