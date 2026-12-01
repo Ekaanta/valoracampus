@@ -73,9 +73,10 @@ export async function streamChat(body, onEvent, signal) {
 }
 
 /** A file attached in the chat: the server keeps its text. Returns { id, name, kind, chars, readable }. */
-export async function uploadFile(file) {
+export async function uploadFile(file, lang) {
   const form = new FormData()
   form.append('file', file, file.name)
+  if (lang) form.append('language', lang) // pictures are described in this language
   const res = await check(await fetch('/api/files', { method: 'POST', headers: { Authorization: `Bearer ${getToken() || ''}` }, body: form }))
   return res.json()
 }

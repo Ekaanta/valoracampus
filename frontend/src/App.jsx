@@ -595,17 +595,20 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     if (!busyRef.current && !talkState.current.speakingSince) setOrb(on ? 'idle' : 'listening')
   }
 
-  // the + in the input box: attach files (their text goes to Simon with the next message)
+  // the + in the input box: attach files (their text goes to Simon with the next message; pictures are
+  // described by a vision model when they arrive)
   const onFiles = async (e) => {
     const list = [...(e.target.files || [])].slice(0, 6)
     e.target.value = ''
     for (const f of list) {
       const key = `${Date.now()}-${Math.random()}`
       const set = (patch) => setAttached((a) => a.map((x) => (x.key === key ? { ...x, ...patch } : x)))
-      setAttached((a) => [...a, { key, name: f.name, state: 'up', kind: f.type.startsWith('image/') ? 'image' : 'file' }])
-      if (f.size > 4_000_000) { set({ state: 'bad', note: t('fileTooBig') }); continue }
+      const image = f.type.startsWith('image/')
+      setAttached((a) => [...a, { key, name: f.name, state: 'up', kind: image ? 'image' : 'file', preview: image ? URL.createObjectURL(f) : null }])
+      const file = image ? await shrinkImage(f) : f
+      if (file.size > 4_000_000) { set({ state: 'bad', note: t('fileTooBig') }); continue }
       try {
-        const r = await uploadFile(f)
+        const r = await uploadFile(file, currentLang())
         set({ state: r.readable ? 'ok' : 'bad', id: r.id, kind: r.kind, note: r.readable ? '' : t('fileUnreadable') })
       } catch (x) { set({ state: 'bad', note: x.message }) }
     }
@@ -833,7 +836,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     setInput('')
     setAttached([])
     if (!talkRef.current) setMode('text') // typing in a running conversation keeps the voice view
-    send(message, { files: ready.map((a) => ({ id: a.id, name: a.name, kind: a.kind })) })
+    send(message, { files: ready.map((a) => ({ id: a.id, name: a.name, kind: a.kind, preview: a.preview })) })
   }
 
   const onKey = (e) => {
@@ -886,7 +889,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                   <span className="msg-label">{t('you')} · {timeOf(m)}</span>
                   {m.files?.length > 0 && (
                     <div className="msg-files">
-                      {m.files.map((f) => <span key={f.id} className="attach-chip ok"><Icon name={f.kind === 'image' ? 'image' : 'file'} size={15} /><span>{f.name}</span></span>)}
+                      {m.files.map((f) => (f.preview
+                        ? <img key={f.id} className="msg-thumb" src={f.preview} alt={f.name} />
+                        : <span key={f.id} className="attach-chip ok"><Icon name={f.kind === 'image' ? 'image' : 'file'} size={15} /><span>{f.name}</span></span>))}
                     </div>
                   )}
                   <p>{m.content}</p>
@@ -954,7 +959,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             <div className="attach-row">
               {attached.map((a) => (
                 <span key={a.key} className={`attach-chip ${a.state}`} title={a.note || a.name}>
-                  <Icon name={a.kind === 'image' ? 'image' : 'file'} size={15} /><span>{a.name}</span>
+                  {a.preview ? <img className="chip-thumb" src={a.preview} alt="" /> : <Icon name={a.kind === 'image' ? 'image' : 'file'} size={15} />}
+                  <span>{a.name}</span>
                   {a.state === 'up' && <i className="spin" aria-label={t('uploading')} />}
                   <button type="button" onClick={() => setAttached((x) => x.filter((y) => y.key !== a.key))} aria-label={t('removeFile')} title={t('removeFile')}>
                     <Icon name="x" size={13} />
@@ -1136,8 +1142,35 @@ function RetryButton({ seconds, onRetry }) {
   )
 }
 
+/** Big photos are made smaller before they are sent (faster, and vision models accept them). */
+async function shrinkImage(file) {
+  if (file.type === 'image/gif' || typeof createImageBitmap !== 'function') return file
+  try {
+    const bmp = await createImageBitmap(file)
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+    if (k === 1 && file.size < 1_500_000) return file
+    const c = document.createElement('canvas')
+    c.width = Math.round(bmp.width * k)
+    c.height = Math.round(bmp.height * k)
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.86))
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file
+  } catch { return file } // e.g. a format the browser cannot open: sent as it is
+}
+
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
+  if (card.type === 'image') { // a picture Simon created
+    return (
+      <figure className="imgcard">
+        <a href={card.url} target="_blank" rel="noreferrer"><img src={card.url} alt={card.prompt} loading="lazy" /></a>
+        <figcaption>
+          <span className="grow">{card.service}</span>
+          <a className="btn small" href={card.url} download><Icon name="arrowDown" size={14} /> {t('download')}</a>
+        </figcaption>
+      </figure>
+    )
+  }
   if (card.type === 'link') {
     return (
       <a className="linkcard" href={card.url} target="_blank" rel="noreferrer">

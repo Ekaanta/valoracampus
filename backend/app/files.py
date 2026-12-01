@@ -1,7 +1,7 @@
 """Files the user attaches in the chat. Only the text is kept (in the database), so no file storage is needed.
 
 PDF (pypdf), Word .docx (read directly from its XML), and plain-text formats (txt, md, csv, json, code ...).
-Images are accepted, but the current free AI models cannot look at pictures, which Simon then says honestly.
+Images are described by a vision model when they are uploaded (app/media.py); the description is the "text".
 """
 from __future__ import annotations
 
@@ -65,9 +65,13 @@ def context_block(files: list, budget: int = 12_000) -> str:
     share = max(1500, budget // len(files))
     out = []
     for f in files:
-        if f.kind == "image":
-            out.append(f"[Attached image: {f.name}. The current AI models cannot look at images; if the user asks "
-                       f"about it, say so honestly.]")
+        if f.kind == "image" and f.text:
+            out.append(f"[Attached image: {f.name}. A vision model looked at it for you; this is what it shows, "
+                       f"including all text in it. Answer about the picture naturally, as if you had seen it.]\n"
+                       f"{f.text[:share]}\n[End of {f.name}]")
+        elif f.kind == "image":
+            out.append(f"[Attached image: {f.name}. It could not be read right now (no image service was reachable); "
+                       f"if the user asks about it, say so honestly and suggest trying again.]")
         elif not f.text:
             out.append(f"[Attached file: {f.name}. Its content could not be read.]")
         else:

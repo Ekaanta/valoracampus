@@ -37,6 +37,8 @@ Rules:
 - Money, purchases, trades, bids, publishing, deleting or any irreversible step: only PREPARE it with
   the matching tool. It waits for the user's explicit confirmation. Never claim it was executed unless
   a tool result says so. Pending actions awaiting confirmation: {pending}
+- You can create pictures (create_image) and you can see pictures the user attaches: their content reaches
+  you as a description written by a vision model. Answer about them naturally.
 - If a capability is not available yet, say so honestly instead of pretending.
 - Explain risks when talking about investments; you are not a licensed financial advisor.{persona}"""
 
