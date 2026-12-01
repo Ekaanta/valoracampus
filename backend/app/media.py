@@ -5,8 +5,9 @@ file, so any AI model (also the text-only free ones) can answer questions about 
 Order: Groq (Qwen 3.8, with the Groq key) -> models the administrator added and marked "reads pictures"
 -> Google Gemini (with GEMINI_API_KEY) -> OVHcloud Qwen2.5-VL (EU, works without any key, but a low limit).
 
-Creating: Pollinations (FLUX, free, no key, a few seconds) -> OVHcloud Stable Diffusion XL (EU, free without
-a key, about one picture per minute). The picture is kept in the database and shown in the chat.
+Creating: Cloudflare FLUX (with the Cloudflare keys) -> Pollinations with its free key (POLLINATIONS_KEY)
+-> Pollinations without a key (a few pictures, then a pause) -> OVHcloud Stable Diffusion XL (EU, no key,
+about one picture per minute). The picture is kept in the database and shown in the chat.
 """
 from __future__ import annotations
 
@@ -83,6 +84,30 @@ def generate_image(prompt: str, shape: str = "square") -> tuple[bytes, str, str]
     """(image bytes, mime type, service) or None when no free service delivered a picture."""
     w, h, size = SHAPES.get(shape, SHAPES["square"])
     prompt = " ".join(prompt.split())[:900]
+    if settings.cloudflare_account_id and settings.cloudflare_api_token and settings.cloudflare_image_model:
+        try:  # Cloudflare Workers AI: free daily quota, reliable
+            r = httpx.post(f"https://api.cloudflare.com/client/v4/accounts/{settings.cloudflare_account_id}/ai/run/"
+                           f"{settings.cloudflare_image_model}", timeout=30,
+                           headers={"Authorization": f"Bearer {settings.cloudflare_api_token}"},
+                           json={"prompt": prompt, "steps": 6, "width": min(w, 1024), "height": min(h, 1024)})
+            image = (r.json().get("result") or {}).get("image") if r.status_code == 200 else None
+            if image:
+                raw = base64.b64decode(image)
+                return raw, _mime(raw), "Cloudflare (FLUX)"
+            log_activity("image_fallback", f"Cloudflare answered {r.status_code}")
+        except Exception as err:
+            log_activity("image_fallback", f"Cloudflare not reachable ({type(err).__name__})")
+    if settings.pollinations_key:
+        try:  # Pollinations with a (free) key
+            r = httpx.get(f"https://gen.pollinations.ai/image/{quote(prompt)}", timeout=40, follow_redirects=True,
+                          params={"model": "flux", "width": w, "height": h, "nologo": "true", "private": "true",
+                                  "seed": random.randint(1, 10**9)},
+                          headers={"Authorization": f"Bearer {settings.pollinations_key}"})
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) > 4000:
+                return r.content, _mime(r.content), "Pollinations (FLUX)"
+            log_activity("image_fallback", f"Pollinations (key) answered {r.status_code}")
+        except Exception as err:
+            log_activity("image_fallback", f"Pollinations (key) not reachable ({type(err).__name__})")
     try:  # Pollinations: free, no key
         url = (f"https://image.pollinations.ai/prompt/{quote(prompt)}?width={w}&height={h}&nologo=true&private=true"
                f"&safe=true&seed={random.randint(1, 10**9)}")

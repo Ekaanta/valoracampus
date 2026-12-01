@@ -264,6 +264,32 @@ function browserSay(text, lang, setStop) {
   })
 }
 
+/** The audio context of the app (created on the first tap); videos record their sound through it. */
+export function audioContext() {
+  unlockAudio()
+  return ctx
+}
+
+/** A text in Simon's voice as one AudioBuffer (for the voice-over of videos). */
+export async function ttsBuffer(text, lang) {
+  unlockAudio()
+  const short = (lang || 'de').slice(0, 2)
+  const prefs = voicePrefs()
+  const res = await ttsFetch(plain(text, short), short, prefs[short], prefs.speed)
+  if ((res.headers.get('Content-Type') || '').includes('audio/pcm')) {
+    const rate = Number(res.headers.get('X-Sample-Rate')) || 24000
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    const n = bytes.length >> 1
+    const view = new DataView(bytes.buffer, bytes.byteOffset, n * 2)
+    const f = new Float32Array(n)
+    for (let i = 0; i < n; i++) f[i] = view.getInt16(i * 2, true) / 32768
+    const buf = ctx.createBuffer(1, Math.max(1, n), rate)
+    buf.copyToChannel(f, 0)
+    return buf
+  }
+  return ctx.decodeAudioData(await res.arrayBuffer())
+}
+
 /* Like ChatGPT, Simon says something at once ("Moment.") while the answer is still being worked out.
    The short phrases are spoken once per voice in advance and kept, so they play without any delay. */
 const FILLERS = {

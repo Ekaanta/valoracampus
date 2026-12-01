@@ -12,6 +12,7 @@ import { useTheme } from './theme.js'
 import Chart from './Chart.jsx'
 import Sphere from './Sphere.jsx'
 import Icon from './icons.jsx'
+import VideoStudio from './VideoStudio.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -565,7 +566,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           patchLast((m) => ({ ...m, status: null, content: m.content + ev.text }))
         }
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
-        else if (['chart', 'link', 'image', 'approval'].includes(ev.type)) patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev] }))
+        else if (['chart', 'link', 'image', 'video', 'approval'].includes(ev.type)) { // a new video starts producing at once
+          patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
+        }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
         else if (ev.type === 'error') patchLast((m) => ({ ...m, error: ev.message, retryable: !!ev.retryable, retryAfter: ev.retry_after || 0 }))
         else if (ev.type === 'done') finish() // the server keeps learning memories after this
@@ -759,7 +762,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     } catch (x) {
       listener.current = null
       setInterim('')
-      setMessages((ms) => [...ms, { role: 'assistant', content: '', error: t('mic', { m: x.message }), tools: [], cards: [] }])
+      setMessages((ms) => [...ms, { role: 'assistant', content: '', error: /not-allowed|notallowed|denied|permission/i.test(x.message) ? t('micDenied') : t('mic', { m: x.message }), tools: [], cards: [] }])
     }
     setOrb('idle')
   }
@@ -896,7 +899,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const greetText = `${greeting()}${me?.display_name ? `, ${me.display_name}` : ''}. ${t('online2')}`
   // voice mode: a picture Simon just created is shown where the sphere is (× brings the sphere back)
   const picture = voiceView && !empty ? lastAi?.cards?.find((c) => c.type === 'image') : null
-  const showPic = picture && picture.url !== hiddenPic
+  const video = voiceView && !empty ? lastAi?.cards?.find((c) => c.type === 'video') : null
+  const showVideo = video && video.id !== hiddenPic
+  const showPic = !showVideo && picture && picture.url !== hiddenPic
   const inTopBar = phone && !(empty || voiceMode)
   const miniStatus = (
     <div className="mini-status">
@@ -915,7 +920,16 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       <div className="core-body">
         {inTopBar ? (slot && createPortal(miniStatus, slot)) : (
         <section className="reactor-stage" aria-label="Simon">
-          {showPic ? (
+          {showVideo ? ( /* a video Simon is making: shown where the sphere is */
+            <div className="pic-stage video-stage">
+              <VideoStudio card={video} compact />
+              <div className="pic-actions">
+                <button type="button" className="cbtn" onClick={() => setHiddenPic(video.id)} aria-label={t('backToSphere')} title={t('backToSphere')}>
+                  <Icon name="x" size={22} />
+                </button>
+              </div>
+            </div>
+          ) : showPic ? (
             <div className="pic-stage">
               <a className="pic-frame" href={picture.url} target="_blank" rel="noreferrer" title={t('openPicture')}>
                 <img src={picture.url} alt={picture.prompt || ''} />
@@ -1132,7 +1146,7 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
     simon = windowFrom(all, all.length - Math.floor(perLine * lines * 0.85))
   }
   const pending = lastAi?.cards?.some((c) => c.type === 'approval' && c.action?.status === 'pending')
-  const hasCard = pending || lastAi?.cards?.some((c) => c.type !== 'image') // pictures show above, in the sphere's place
+  const hasCard = pending || lastAi?.cards?.some((c) => c.type !== 'image' && c.type !== 'video') // shown above, in the sphere's place
   return (
     <div ref={box} className={`voice-strip lines-${lines}`} aria-live="polite">
       <p className={interim ? 'vs-user live' : 'vs-user'}>{interim || lastUser?.content || ' '}</p>
@@ -1231,6 +1245,7 @@ async function shrinkImage(file) {
 
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
+  if (card.type === 'video') return <VideoStudio card={card} />
   if (card.type === 'image') { // a picture Simon created
     return (
       <figure className="imgcard">

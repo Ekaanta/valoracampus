@@ -399,6 +399,87 @@ def _create_image(args: dict, ctx: ToolContext) -> dict:
             "note": "The picture is already visible to the user. Briefly say what you made; do not describe a link."}
 
 
+@tool("create_video",
+      "Produce a short video with AI pictures, a spoken voice-over and subtitles (a reel, clip, advertisement, story "
+      "or explainer). The app makes the pictures, records the voice and renders the video file; it takes one to two "
+      "minutes. Write the scenes yourself: 3 to 8 scenes; each with the narration that is spoken (in the user's "
+      "language, one or two short sentences) and an English picture prompt (detailed, cinematic, the same visual "
+      "style and the same main character or product in every scene).",
+      {"title": {"type": "string", "description": "short title"},
+       "format": {"type": "string", "enum": ["reel", "landscape", "square"], "description": "reel = 9:16 (Instagram, TikTok)"},
+       "scenes": {"type": "array", "items": {"type": "object", "properties": {
+           "narration": {"type": "string"}, "image_prompt": {"type": "string"}}, "required": ["narration", "image_prompt"]}}},
+      ["title", "scenes"])
+def _create_video(args: dict, ctx: ToolContext) -> dict:
+    import secrets
+    scenes = [{"narration": str(s.get("narration", "")).strip()[:400], "image_prompt": str(s.get("image_prompt", "")).strip()[:600]}
+              for s in (args.get("scenes") or []) if isinstance(s, dict)]
+    scenes = [s for s in scenes if s["narration"] and s["image_prompt"]][:10]
+    if len(scenes) < 2:
+        return {"error": "Write at least two scenes, each with narration and image_prompt."}
+    fmt = args.get("format") if args.get("format") in ("reel", "landscape", "square") else "reel"
+    ctx.ui.append({"type": "video", "id": secrets.token_hex(6), "title": str(args.get("title") or "Video")[:80],
+                   "format": fmt, "lang": ctx.language, "scenes": scenes})
+    log_activity("video_planned", f"Video planned: {args.get('title')} ({len(scenes)} scenes)", user_id=ctx.user_id)
+    return {"shown_to_user": True, "scenes": len(scenes),
+            "note": "The app is now producing the video (pictures, voice-over, subtitles); it takes one to two minutes. "
+                    "Tell the user that briefly. Do not repeat the script."}
+
+
+# --------------------------------------------------------------------- knowledge (free, no key)
+@tool("get_news", "Current news headlines (Google News), on a topic or the top stories.",
+      {"topic": {"type": "string", "description": "empty = top stories"}})
+def _news(args: dict, ctx: ToolContext) -> dict:
+    import xml.etree.ElementTree as ET
+    lang = "de" if ctx.language == "de" else "en"
+    region = {"de": ("de", "DE", "DE:de"), "en": ("en-US", "US", "US:en")}[lang]
+    params = {"hl": region[0], "gl": region[1], "ceid": region[2]}
+    url = "https://news.google.com/rss"
+    if args.get("topic"):
+        url += "/search"
+        params["q"] = args["topic"]
+    r = HTTP.get(url, params=params)
+    if r.status_code != 200:
+        return {"error": f"News not reachable ({r.status_code})"}
+    items = []
+    for it in ET.fromstring(r.content).findall(".//item")[:10]:
+        items.append({"title": it.findtext("title"), "source": it.findtext("source"), "published": it.findtext("pubDate"),
+                      "link": it.findtext("link")})
+    return {"topic": args.get("topic") or "top stories", "headlines": items}
+
+
+@tool("wikipedia", "Look up a topic in Wikipedia (facts about people, places, history, science).",
+      {"query": {"type": "string"}}, ["query"])
+def _wikipedia(args: dict, ctx: ToolContext) -> dict:
+    lang = "de" if ctx.language == "de" else "en"
+    base = f"https://{lang}.wikipedia.org"
+    hits = HTTP.get(f"{base}/w/api.php", params={"action": "query", "list": "search", "srsearch": args["query"],
+                                                 "format": "json", "srlimit": 3}).json().get("query", {}).get("search", [])
+    if not hits:
+        return {"error": "Nothing found in Wikipedia"}
+    title = hits[0]["title"]
+    page = HTTP.get(f"{base}/api/rest_v1/page/summary/{quote_plus(title.replace(' ', '_'))}").json()
+    return {"title": title, "summary": page.get("extract", "")[:2500], "url": page.get("content_urls", {}).get("desktop", {}).get("page"),
+            "other_matches": [h["title"] for h in hits[1:]]}
+
+
+@tool("convert_currency", "Convert an amount between currencies with today's exchange rates (EUR, USD, BDT, ...).",
+      {"amount": {"type": "number"}, "from": {"type": "string", "description": "ISO code, e.g. EUR"},
+       "to": {"type": "string", "description": "ISO code(s), comma separated"}}, ["amount", "from", "to"])
+def _currency(args: dict, ctx: ToolContext) -> dict:
+    base = str(args["from"]).upper().strip()
+    targets = [c.strip().upper() for c in str(args["to"]).split(",") if c.strip()]
+    r = HTTP.get(f"https://open.er-api.com/v6/latest/{base}")
+    data = r.json() if r.status_code == 200 else {}
+    if data.get("result") != "success":
+        return {"error": f"No exchange rates for {base}"}
+    rates = data.get("rates", {})
+    amount = float(args["amount"])
+    return {"amount": amount, "from": base, "date": data.get("time_last_update_utc"),
+            "results": {c: round(amount * rates[c], 4) for c in targets if c in rates},
+            "unknown": [c for c in targets if c not in rates], "source": "open.er-api.com"}
+
+
 # --------------------------------------------------------------------- reminders
 def _parse_local(when: str) -> datetime:
     dt = datetime.fromisoformat(when.strip().replace("Z", "+00:00"))
