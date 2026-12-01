@@ -35,6 +35,12 @@ One responsive web app (installable as an app) for iPhone, Android, tablets, Win
   his answer you heard. Another tap ends the conversation. When you ask by voice he says a short phrase
   at once ("Moment.") while he works out the answer; the microphone can be muted during a conversation.
 - Files in the chat: PDF, Word (.docx) and text files – Simon reads them and answers questions about them
+- Video studio (free): "make me a video/reel about …" – Simon writes the scenes, the app makes a picture per
+  scene, records the voice-over in Simon's voice and renders the video in the browser (slow zoom, cross-fades,
+  subtitles; 9:16 reel, 16:9 or square) to watch and download – see `frontend/src/video.js`
+- News (Google News), Wikipedia and currency conversion (today's rates) – free, no key
+- Optional free keys that make pictures more reliable: `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`
+  (FLUX pictures, free daily quota) and `POLLINATIONS_KEY` (enter.pollinations.ai)
 - Pictures: attached pictures are read by a free vision model (Groq Qwen 3.8 with the Groq key, models marked
   "reads pictures" in the administration, OVHcloud Qwen2.5-VL without a key, or Gemini); Simon can also create
   pictures (Pollinations FLUX, OVHcloud Stable Diffusion XL – both free, no key) – see `backend/app/media.py`

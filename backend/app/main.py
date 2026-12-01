@@ -468,6 +468,25 @@ async def upload_file(file: UploadFile = File(...), language: str | None = Form(
             "seen_by": service}
 
 
+class SceneIn(BaseModel):
+    prompt: str = Field(..., min_length=3, max_length=900)
+    shape: str = "portrait"
+
+
+@app.post("/api/video/picture")
+async def video_picture(body: SceneIn, user: User = Depends(current_user)):
+    """One picture for a scene of a video the app is producing (kept like every picture Simon makes)."""
+    made = await asyncio.to_thread(media.generate_image, body.prompt, body.shape if body.shape in media.SHAPES else "portrait")
+    if not made:
+        raise HTTPException(503, "No free picture service is reachable right now")
+    data, mime, service = made
+    key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=key, user_id=user.id, prompt=body.prompt[:2000], mime=mime, data=data))
+        s.commit()
+    return {"url": f"/api/media/{key}", "service": service}
+
+
 @app.get("/api/media/{key}")
 def media_file(key: str):
     """A picture Simon created (public by its unguessable key, so it also works in <img> and downloads)."""
