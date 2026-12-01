@@ -264,18 +264,74 @@ function browserSay(text, lang, setStop) {
   })
 }
 
+/* Like ChatGPT, Simon says something at once ("Moment.") while the answer is still being worked out.
+   The short phrases are spoken once per voice in advance and kept, so they play without any delay. */
+const FILLERS = {
+  de: ['Moment.', 'Einen Augenblick.', 'Lass mich kurz schauen.', 'Ich schau mal nach.', 'Mal sehen.'],
+  en: ['One moment.', 'Let me check.', 'Let me see.', 'Just a second.'],
+}
+const FILLER_DELAY = 350 // ms: if the answer is not speaking by then, the short phrase plays first
+const fillerCache = new Map() // "lang|voice|speed" -> [AudioBuffer]
+let lastFiller = -1
+
+function fillerKey(lang) {
+  const short = (lang || 'de').slice(0, 2)
+  const p = voicePrefs()
+  return `${short}|${p[short] || ''}|${p.speed || ''}`
+}
+
+/** Speaks the short phrases once for the current voice and keeps them (call when a conversation starts). */
+export async function prepareFillers(lang) {
+  if (!ctx) return
+  const short = (lang || 'de').slice(0, 2)
+  const key = fillerKey(lang)
+  if (fillerCache.has(key)) return
+  fillerCache.set(key, []) // loading
+  const prefs = voicePrefs()
+  const out = []
+  for (const text of FILLERS[short] || FILLERS.de) {
+    try {
+      const res = await ttsFetch(text, short, prefs[short], prefs.speed)
+      if ((res.headers.get('Content-Type') || '').includes('audio/pcm')) {
+        const rate = Number(res.headers.get('X-Sample-Rate')) || 24000
+        const bytes = new Uint8Array(await res.arrayBuffer())
+        const n = bytes.length >> 1
+        const view = new DataView(bytes.buffer, bytes.byteOffset, n * 2)
+        const f = new Float32Array(n)
+        for (let i = 0; i < n; i++) f[i] = view.getInt16(i * 2, true) / 32768
+        const buf = ctx.createBuffer(1, Math.max(1, n), rate)
+        buf.copyToChannel(f, 0)
+        out.push(buf)
+      } else out.push(await ctx.decodeAudioData(await res.arrayBuffer()))
+    } catch { /* this phrase is skipped */ }
+  }
+  fillerCache.set(key, out)
+}
+
+function pickFiller(lang) {
+  const list = fillerCache.get(fillerKey(lang))
+  if (!list?.length) return null
+  let i = Math.floor(Math.random() * list.length)
+  if (list.length > 1 && i === lastFiller) i = (i + 1) % list.length
+  lastFiller = i
+  return list[i]
+}
+
 /**
  * A speaker for one answer. push() text as it streams in, end() when the answer is complete.
  * `done` resolves when everything has been spoken (or stop() was called; then `stopped` is true).
  * onStart() fires when the first word becomes audible, onSentence(text) for every piece spoken.
  */
-export function createSpeaker(lang, { onStart, onSentence } = {}) {
+export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}) {
   stopSpeaking()
   const queue = []
   let pending = ''
   let ended = false
   let running = false
-  let started = false
+  let started = false // something is audible (the short phrase or the answer)
+  let spoke = false // the answer itself has started (its first piece is kept short until then)
+  let fillerDone = Promise.resolve()
+  let fillerTimer = 0
   let finished = false
   let stopCurrent = null
   let resolveDone
@@ -288,7 +344,7 @@ export function createSpeaker(lang, { onStart, onSentence } = {}) {
       let end
       // The first piece is short so Simon starts quickly. Later pieces hold two or three sentences,
       // so the voice keeps a natural melody across them instead of restarting every sentence.
-      while ((end = cutAt(pending, queue.length || started ? 170 : 20)) > 0) {
+      while ((end = cutAt(pending, queue.length || spoke ? 170 : 20)) > 0) {
         enqueue(pending.slice(0, end))
         pending = pending.slice(end)
       }
@@ -304,6 +360,7 @@ export function createSpeaker(lang, { onStart, onSentence } = {}) {
     stop() {
       if (speaker.stopped) return
       speaker.stopped = true
+      clearTimeout(fillerTimer)
       for (const item of queue) { // free waiting requests and close their audio streams
         item.release?.()
         item.audio.then((a) => a?.pcm?.body?.cancel().catch(() => {}))
@@ -343,8 +400,11 @@ export function createSpeaker(lang, { onStart, onSentence } = {}) {
     while (!speaker.stopped && queue.length) {
       const item = queue.shift()
       const audio = await item.audio
+      clearTimeout(fillerTimer) // the answer is ready: no short phrase any more
+      await fillerDone // ... or let the one that is playing finish
       if (!speaker.stopped) {
         if (!started) { started = true; onStart?.() }
+        spoke = true
         onSentence?.(item.text)
         const setStop = (fn) => { stopCurrent = fn }
         if (audio?.pcm) await playPcm(audio.pcm, audio.rate, setStop)
@@ -363,6 +423,16 @@ export function createSpeaker(lang, { onStart, onSentence } = {}) {
     speaker.finished = true
     if (active === speaker) active = null
     resolveDone()
+  }
+
+  if (filler) { // nothing audible yet after a moment: say "Moment." while the answer is worked out
+    fillerTimer = setTimeout(() => {
+      const buf = pickFiller(lang)
+      if (!buf || speaker.stopped || started) return
+      started = true
+      onStart?.()
+      fillerDone = playBuffer(buf, (fn) => { stopCurrent = fn })
+    }, FILLER_DELAY)
   }
 
   active = speaker
@@ -483,6 +553,7 @@ export async function openMic({ onSpeech, onUtterance }) {
   const opened = performance.now()
   let closed = false
   let talking = false
+  let muted = false
   let floor = null // room noise
   let echo = 0.25 // how much of Simon's voice reaches the microphone after echo cancellation (learned)
   let outHold = 0 // Simon's recent loudness (his echo arrives a little later than the sound leaves)
@@ -514,7 +585,7 @@ export async function openMic({ onSpeech, onUtterance }) {
   }
 
   proc.onaudioprocess = (e) => {
-    if (closed) return
+    if (closed || muted) return
     const x = new Float32Array(e.inputBuffer.getChannelData(0)) // a copy: the browser reuses the buffer
     let s = 0
     for (let i = 0; i < x.length; i++) s += x[i] * x[i]
@@ -563,7 +634,13 @@ export async function openMic({ onSpeech, onUtterance }) {
     }
   }
 
-  return { close, finish, get talking() { return talking } }
+  const setMuted = (on) => { // muted: nothing is heard; what was being recorded is dropped
+    muted = on
+    userLevel = 0
+    if (on) { talking = false; frames = []; length = 0; recent.length = 0 }
+  }
+
+  return { close, finish, setMuted, get talking() { return talking } }
 }
 
 /** Whisper writes subtitle credits for noise ("Untertitel im Auftrag des ZDF") or only "hm"; those are not the user. */

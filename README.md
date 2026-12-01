@@ -32,7 +32,11 @@ One responsive web app (installable as an app) for iPhone, Android, tablets, Win
 - Real-time voice conversation: one tap and the microphone stays open; SIMON answers aloud and listens
   again by himself. A short pause does not cut your sentence; if you go on while he is thinking, he waits
   and joins both parts. Talk over him and he stops at once and answers what you said, knowing how much of
-  his answer you heard. Another tap ends the conversation.
+  his answer you heard. Another tap ends the conversation. When you ask by voice he says a short phrase
+  at once ("Moment.") while he works out the answer; the microphone can be muted during a conversation.
+- Files in the chat: PDF, Word (.docx) and text files – Simon reads them and answers questions about them
+- Long memory: facts about the user (up to 150), the last 24 messages of a conversation and a running
+  summary of everything older
 - Persistent memory, synced across devices (everything is stored on the server)
 - Free-first routing FreeLLMAPI → Ollama → paid-with-approval, failover + activity log
 - Tools: weather & forecast, crypto price + chart + simple analysis (RSI/trend), stock charts, web search,
@@ -121,7 +125,8 @@ accounts, and change Simon's name, home city, time zone, default language, defau
 extra instructions. The first account (created on the setup page) is the administrator.
 In the same place: **AI models** – add any OpenAI-compatible service with its key (ready-made entries for
 NVIDIA Build, OpenRouter, Groq, Cerebras, Gemini, Mistral, Ollama and LM Studio), test it, use it first or as
-a fallback, switch models off or remove them – and **Voices** – add any Fish Audio voice by pasting the
+a fallback, switch models off or remove them; with "paid models without asking" (when a subscription or
+credit is active) paid models marked "use first" answer first – and **Voices** – add any Fish Audio voice by pasting the
 address of its page on fish.audio.
 
 **Add a tool** – one function in `backend/app/tools.py`:

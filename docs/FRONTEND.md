@@ -58,11 +58,21 @@ questions:
 - **You talk over his answer:** he stops at once and answers what you said. He is told how much of his
   previous answer you heard, so he does not repeat it and can carry on from there ("go on").
 
-**The input box** (two rows, like ChatGPT): new conversation and the voice chip (voice and speaking pace)
-on the left; on the right the **mic** for dictation (speak, the words appear in the box, nothing is sent
-until you press send) and the **mode button**: the speech bubble switches to text mode, the sound waves
-switch to voice mode and start the conversation. As soon as there is text in the box it becomes the send
-button.
+**The input box** (two rows, like ChatGPT): **+** attaches files (PDF, Word, text; Simon reads their text) and
+the voice chip (voice and speaking pace) on the left; on the right the **mic** – dictation outside a
+conversation (the words appear in the box, nothing is sent until you press send), **mute** during a
+conversation – and the **mode button**: the speech bubble switches to text mode, the sound waves switch to
+voice mode and start the conversation. As soon as there is text or a file in the box it becomes the send
+button. The box never changes colour while Simon listens or speaks.
+
+**Instant reply:** when you ask by voice, Simon says a short phrase at once ("Moment.", "Lass mich kurz
+schauen.") while the answer is worked out; the phrases are spoken once per voice in advance (`FILLERS` in
+`voice.js`).
+
+**Phones:** the top bar shows only the language (DE/EN) and a new-conversation button; account, theme and
+administration are in the bottom menu (Konto). The voice screen always fits the screen: the sphere takes the
+space that is left, so the text box and the input are never cut off and nothing scrolls. Swiping over the
+sphere turns it.
 
 **Voice mode layout:** the title SIMON stays under the sphere; below it one line for your words and one
 line for Simon (bottom menu folded, no frame) or three lines in a rounded box (bottom menu shown). The lines

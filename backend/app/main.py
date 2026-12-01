@@ -21,13 +21,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import OperationalError
 
-from . import store, tools
+from . import files, store, tools
 from . import voice as fish
 from .accounts import (admin_user, check_password, claim_existing_data, create_user, current_user, hash_password,
                        issue_token, public, users_exist, valid_password)
 from .agent import ensure_conversation, run_turn, save_message
 from .config import settings
-from .db import (ActivityLog, Conversation, Memory, Message, PendingAction, Reminder, SessionLocal, User,
+from .db import (ActivityLog, Attachment, Conversation, Memory, Message, PendingAction, Reminder, SessionLocal, User,
                  init_db, log_activity, utcnow)
 from .llm import router, test_model
 
@@ -167,6 +167,7 @@ class ChatIn(BaseModel):
     # The user talked over Simon's previous spoken answer: the part they heard before that ("" = nothing)
     interrupted: str | None = Field(None, max_length=8000)
     replace_last: bool = False  # the user had only paused: this question completes (replaces) their last one
+    files: list[int] = Field(default_factory=list, max_length=6)  # attachments uploaded with /api/files
 
 
 def _sse(events):
@@ -183,7 +184,7 @@ def chat(body: ChatIn, user: User = Depends(current_user)):
         yield from run_turn(conv_id, body.message, allow_paid=body.allow_paid, language=body.language,
                             spoken=body.spoken, user_id=user.id, user_name=user.display_name or user.username,
                             username=user.username, interrupted=body.interrupted,
-                            replace_last=body.replace_last)
+                            replace_last=body.replace_last, file_ids=body.files)
 
     return StreamingResponse(_sse(events()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -207,6 +208,7 @@ def conversation(conv_id: int, user: User = Depends(current_user)):
         rows = s.scalars(select(Message).where(Message.conversation_id == conv_id).order_by(Message.id)).all()
     return [{"id": m.id, "role": m.role, "content": m.content, "provider": m.provider, "model": m.model,
              "cards": (m.meta or {}).get("cards", []), "interrupted": bool((m.meta or {}).get("interrupted")),
+             "files": (m.meta or {}).get("files", []),
              "created_at": m.created_at} for m in rows]
 
 
@@ -442,6 +444,25 @@ async def tts(body: TTSIn, user: User = Depends(current_user)):
     return Response(bytes(audio), media_type="audio/mpeg", headers={"X-TTS-Engine": "edge"})
 
 
+@app.post("/api/files")
+async def upload_file(file: UploadFile = File(...), user: User = Depends(current_user)):
+    """A file attached in the chat: its text is read and kept for the conversation (no file storage)."""
+    data = await file.read()
+    if len(data) > files.MAX_BYTES:
+        raise HTTPException(413, "The file is too big (at most 4 MB)")
+    name = (file.filename or "file")[:200]
+    try:
+        kind, text = await asyncio.to_thread(files.extract, name, data, file.content_type or "")
+    except Exception:
+        raise HTTPException(400, "This file could not be read")
+    text = text.strip()[:files.MAX_CHARS]
+    with SessionLocal() as s:
+        a = Attachment(user_id=user.id, name=name, kind=kind, size=len(data), text=text)
+        s.add(a)
+        s.commit()
+    return {"id": a.id, "name": name, "kind": kind, "chars": len(text), "readable": bool(text) or kind == "image"}
+
+
 @app.post("/api/stt")
 async def stt(file: UploadFile = File(...), language: str | None = Form(None), user: User = Depends(current_user)):
     """Fallback speech-to-text for browsers without built-in recognition (FreeLLMAPI or Groq Whisper)."""
@@ -547,6 +568,9 @@ def admin_save_settings(body: dict, admin: User = Depends(admin_user)):
 MODEL_PRESETS = [
     {"id": "nvidia", "name": "NVIDIA Build", "base_url": "https://integrate.api.nvidia.com/v1",
      "model": "openai/gpt-oss-120b", "key_url": "https://build.nvidia.com", "free": True},
+    {"id": "freellmapi", "name": "FreeLLMAPI (own server)", "base_url": "http://127.0.0.1:3001/v1",
+     "model": "auto", "key_url": "https://github.com/tashfeenahmed/freellmapi", "free": True,
+     "hint": "the key starts with freellmapi-"},
     {"id": "openrouter", "name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1",
      "model": "", "key_url": "https://openrouter.ai/keys", "free": True, "hint": "free models end in :free"},
     {"id": "groq", "name": "Groq", "base_url": "https://api.groq.com/openai/v1",
@@ -557,6 +581,10 @@ MODEL_PRESETS = [
      "model": "gemini-flash-latest", "key_url": "https://aistudio.google.com/apikey", "free": True},
     {"id": "mistral", "name": "Mistral", "base_url": "https://api.mistral.ai/v1",
      "model": "mistral-small-latest", "key_url": "https://console.mistral.ai/api-keys", "free": True},
+    {"id": "openai", "name": "OpenAI (paid)", "base_url": "https://api.openai.com/v1",
+     "model": "", "key_url": "https://platform.openai.com/api-keys", "free": False, "hint": "a model name from platform.openai.com"},
+    {"id": "anthropic", "name": "Anthropic Claude (paid)", "base_url": "https://api.anthropic.com/v1/",
+     "model": "claude-sonnet-5-5", "key_url": "https://console.anthropic.com/settings/keys", "free": False},
     {"id": "ollama", "name": "Ollama (own server)", "base_url": "http://127.0.0.1:11434/v1",
      "model": "", "key_url": "", "free": True, "hint": "a model installed with ollama pull"},
     {"id": "lmstudio", "name": "LM Studio (own server)", "base_url": "http://127.0.0.1:1234/v1",
@@ -608,7 +636,21 @@ def _clean_url(url: str) -> str:
 @app.get("/api/admin/models")
 def admin_models(admin: User = Depends(admin_user)):
     router.refresh(force=True)
-    return {"models": _model_rows(), "presets": MODEL_PRESETS}
+    return {"models": _model_rows(), "presets": MODEL_PRESETS, "paid_auto": store.get_models()["paid_auto"]}
+
+
+class ModelOptions(BaseModel):
+    paid_auto: bool  # paid models may be used without asking each time (a subscription or credit is active)
+
+
+@app.put("/api/admin/models/options")
+def admin_model_options(body: ModelOptions, admin: User = Depends(admin_user)):
+    cfg = store.get_models()
+    cfg["paid_auto"] = body.paid_auto
+    store.save_models(cfg)
+    router.refresh(force=True)
+    log_activity("admin", f"Paid models without asking: {'on' if body.paid_auto else 'off'}", user_id=admin.id)
+    return {"paid_auto": body.paid_auto}
 
 
 @app.post("/api/admin/models")

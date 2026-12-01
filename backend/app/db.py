@@ -50,6 +50,9 @@ class Conversation(Base):
     title: Mapped[str] = mapped_column(String(200), default="New conversation")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # long conversations: a running summary of the messages older than the ones sent with each request
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_upto: Mapped[int | None] = mapped_column(nullable=True)  # last message id included in the summary
 
 
 class Message(Base):
@@ -61,6 +64,18 @@ class Message(Base):
     provider: Mapped[str | None] = mapped_column(String(100), nullable=True)
     model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # UI cards (charts, links, approvals)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Attachment(Base):
+    """A file attached in the chat. Only its text is kept, so no file storage is needed."""
+    __tablename__ = "attachments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(20))  # pdf | docx | text | image | other
+    size: Mapped[int] = mapped_column(default=0)
+    text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -120,9 +135,13 @@ def init_db() -> None:
 
 
 def _migrate() -> None:
-    """Adds the user_id column to tables created before user accounts existed. Never deletes data."""
+    """Adds columns that older databases do not have yet. Never deletes data."""
     existing = inspect(engine)
     with engine.begin() as conn:
+        have = {c["name"] for c in existing.get_columns("conversations")}
+        for column, kind in (("summary", "TEXT"), ("summary_upto", "INTEGER")):
+            if column not in have:
+                conn.execute(text(f"ALTER TABLE conversations ADD COLUMN {column} {kind}"))
         for table in OWNED:
             if "user_id" not in {c["name"] for c in existing.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER"))

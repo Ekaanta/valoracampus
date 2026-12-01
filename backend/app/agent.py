@@ -8,14 +8,14 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 
-from . import memory, store
+from . import files, memory, store
 from .config import settings
-from .db import Conversation, Message, PendingAction, SessionLocal, log_activity, utcnow
+from .db import Attachment, Conversation, Message, PendingAction, SessionLocal, log_activity, utcnow
 from .llm import AllProvidersFailed, PaidApprovalRequired, router
 from .tools import ToolContext, call_tool, schemas
 
 MAX_STEPS = 6
-HISTORY = 10  # messages of the conversation sent with each request (fewer tokens = fewer limits)
+HISTORY = 24  # messages of the conversation sent with each request; older ones live on as a summary
 OLD_MESSAGE_CHARS = 1200  # long earlier answers are shortened in that history
 
 SYSTEM = """You are {name}, the personal AI assistant of your user, in the spirit of J.A.R.V.I.S.:
@@ -43,17 +43,17 @@ Rules:
 
 LANG_RULES = {
     "de": ("Always answer in natural, fluent German (Hochdeutsch) as a native speaker would, even when "
-           "tool results or memories are in English. Address the user formally with 'Sie' unless they "
-           "ask for 'du'. Write numbers, dates and prices the German way (1.234,56 €; 24. Dezember; 14:30 Uhr)."),
+           "tool results or memories are in English. Always address the user informally with 'du' "
+           "(dich, dir, dein), never with 'Sie', unless the user asks to be addressed formally; then keep using 'Sie'. Write numbers, dates and prices the German way (1.234,56 €; 24. Dezember; 14:30 Uhr)."),
     "en": "Answer in English unless the user writes in another language.",
 }
 
 TEXT = {
     "de": {"trying": "Denke mit {name} nach…", "failover": "{name} ist ausgelastet, wechsle zum nächsten KI-Anbieter…",
            "waiting": "Kurze Pause: das kostenlose Limit ist erreicht, ich versuche es in {s} Sekunden erneut…",
-           "limit": "Das kostenlose Limit ist gerade erreicht. Bitte versuchen Sie es in {s} Sekunden noch einmal.",
-           "none": "Gerade ist kein KI-Anbieter erreichbar. Bitte versuchen Sie es gleich noch einmal.",
-           "broken": "Die Antwort wurde unterbrochen. Bitte versuchen Sie es noch einmal."},
+           "limit": "Das kostenlose Limit ist gerade erreicht. Bitte versuch es in {s} Sekunden noch einmal.",
+           "none": "Gerade ist kein KI-Anbieter erreichbar. Bitte versuch es gleich noch einmal.",
+           "broken": "Die Antwort wurde unterbrochen. Bitte versuch es noch einmal."},
     "en": {"trying": "Thinking with {name}…", "failover": "{name} is busy, switching to the next AI provider…",
            "waiting": "Short pause: the free limit is reached, trying again in {s} seconds…",
            "limit": "The free usage limit is reached for the moment. Please try again in {s} seconds.",
@@ -137,18 +137,73 @@ def _system_prompt(lang: str, spoken: bool = False, user_id: int | None = None, 
                          memories=memory.memory_block(user_id), pending=pending_txt, persona=persona)
 
 
-def _history(conversation_id: int) -> list[dict]:
+def _history(conversation_id: int, user_id: int | None = None) -> list[dict]:
     with SessionLocal() as s:
         rows = s.scalars(select(Message).where(Message.conversation_id == conversation_id)
                          .order_by(Message.id.desc()).limit(HISTORY)).all()
     rows = list(reversed(rows))
+    # the files of the latest message that has some are sent along (follow-up questions about them work);
+    # earlier files are only named
+    with_files = [m for m in rows if m.role == "user" and (m.meta or {}).get("files")]
     out = []
     for i, m in enumerate(rows):
         text = m.content or "…"
         if i < len(rows) - 1 and len(text) > OLD_MESSAGE_CHARS:
             text = text[:OLD_MESSAGE_CHARS] + " …"
+        named = (m.meta or {}).get("files") or []
+        if named and with_files and m is with_files[-1]:
+            ids = [f["id"] for f in named]
+            with SessionLocal() as s:
+                found = s.scalars(select(Attachment).where(Attachment.id.in_(ids), Attachment.user_id == user_id)).all()
+            text += files.context_block(sorted(found, key=lambda f: ids.index(f.id)))
+        elif named:
+            text += "\n[Attached earlier: " + ", ".join(f["name"] for f in named) + "]"
         out.append({"role": m.role, "content": text})
     return out
+
+
+SUMMARY_SYSTEM = ("You keep a compact running summary of a long conversation for an AI assistant's memory. "
+                  "Write it in {lang} as at most 14 short bullet points: what the user asked and told, decisions, "
+                  "facts, numbers, names, dates and open questions. Merge the previous summary with the new "
+                  "messages; drop small talk. Answer with the summary only.")
+
+
+def _summary_note(conversation_id: int) -> str:
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        summary = conv.summary if conv else None
+    return f"\n\nEarlier in this conversation (your summary of the older messages):\n{summary}" if summary else ""
+
+
+def update_summary(conversation_id: int, lang: str) -> None:
+    """Folds messages that no longer fit into the history into the conversation summary (in batches)."""
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        ids = s.scalars(select(Message.id).where(Message.conversation_id == conversation_id)
+                        .order_by(Message.id.desc()).limit(HISTORY + 1)).all()
+        if not conv or len(ids) <= HISTORY:
+            return
+        oldest_kept = ids[HISTORY - 1]
+        fresh = s.scalars(select(Message).where(Message.conversation_id == conversation_id,
+                                                Message.id < oldest_kept, Message.id > (conv.summary_upto or 0))
+                          .order_by(Message.id)).all()
+        old = conv.summary or "(none yet)"
+    if len(fresh) < 6 and conv.summary_upto:  # summarise in batches, not after every message
+        return
+    if not fresh:
+        return
+    lines = "\n".join(f"{m.role.upper()}: {(m.content or '')[:700]}" for m in fresh)
+    resp, _ = router.complete([
+        {"role": "system", "content": SUMMARY_SYSTEM.format(lang="German" if lang == "de" else "English")},
+        {"role": "user", "content": f"Previous summary:\n{old}\n\nNew messages:\n{lines}"},
+    ], light=True)
+    text = (resp.choices[0].message.content or "").strip() if resp.choices else ""
+    if not text:
+        return
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        conv.summary, conv.summary_upto = text[:3000], fresh[-1].id
+        s.commit()
 
 
 def ensure_conversation(conversation_id: int | None, first_text: str, user_id: int | None = None) -> int:
@@ -178,7 +233,7 @@ def save_message(conversation_id: int, role: str, content: str, **extra) -> int:
 def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = False,
              language: str | None = None, spoken: bool = False, user_id: int | None = None,
              user_name: str = "the user", username: str = "", interrupted: str | None = None,
-             replace_last: bool = False) -> Iterator[dict]:
+             replace_last: bool = False, file_ids: list[int] | None = None) -> Iterator[dict]:
     """Streams UI events: provider, token, tool, chart/link/approval cards, paid_required, error, done.
 
     interrupted: the user talked over the previous spoken answer; this is the part of it they heard.
@@ -192,7 +247,12 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
             _replace_last_turn(conversation_id, user_text)
         if interrupted is not None:
             _close_interrupted(conversation_id, interrupted)
-        question_id = save_message(conversation_id, "user", user_text)
+        attached = []
+        if file_ids:  # only the user's own files
+            with SessionLocal() as s:
+                found = s.scalars(select(Attachment).where(Attachment.id.in_(file_ids), Attachment.user_id == user_id)).all()
+            attached = [{"id": f.id, "name": f.name, "kind": f.kind} for f in found]
+        question_id = save_message(conversation_id, "user", user_text, meta={"files": attached} if attached else None)
     else:  # retry of the last user message (e.g. after approving a paid provider)
         with SessionLocal() as s:
             last = s.scalars(select(Message).where(Message.conversation_id == conversation_id,
@@ -200,8 +260,9 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
         user_text = last.content if last else ""
         question_id = last.id if last else None
 
-    system = _system_prompt(lang, spoken, user_id, user_name, username) + _interrupted_note(interrupted)
-    messages = [{"role": "system", "content": system}] + _history(conversation_id)
+    system = (_system_prompt(lang, spoken, user_id, user_name, username) + _summary_note(conversation_id)
+              + _interrupted_note(interrupted))
+    messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id)
     ctx = ToolContext(conversation_id=conversation_id, user_message=user_text, turn_started_at=turn_started,
                       language=lang, user_id=user_id)
     answer, cards, provider = "", [], None
@@ -298,3 +359,7 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
             memory.extract_and_store(user_text, answer, lang, user_id)
         except Exception as err:
             log_activity("memory_error", f"{type(err).__name__}: {err}", user_id=user_id)
+        try:
+            update_summary(conversation_id, lang)
+        except Exception as err:
+            log_activity("memory_error", f"summary: {type(err).__name__}: {err}", user_id=user_id)

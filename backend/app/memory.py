@@ -48,7 +48,7 @@ JSON:"""
 CATEGORIES = {"profile", "preference", "project", "decision", "task", "other"}
 
 
-def recent_memories(limit: int = 80, user_id: int | None = None) -> list[Memory]:
+def recent_memories(limit: int = 150, user_id: int | None = None) -> list[Memory]:
     with SessionLocal() as s:
         rows = s.scalars(select(Memory).where(Memory.user_id == user_id)
                          .order_by(Memory.updated_at.desc()).limit(limit)).all()

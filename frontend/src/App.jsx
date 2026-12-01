@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe } from './api.js'
+import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
-  MIC, createSpeaker, listen, micSupported, openMic, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio, voicePrefs,
+  MIC, createSpeaker, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
+  voicePrefs,
 } from './voice.js'
 import { AccountPanel, ActivityPanel, AdminPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
 import { Brain, Feed, Panel, ProviderList, Sessions, Telemetry } from './hud.jsx'
@@ -36,10 +37,10 @@ export default function App() {
   return authed ? <Shell /> : <Login onDone={() => setAuthed(true)} allowSignup={allowSignup} />
 }
 
-function ThemeToggle() {
+function ThemeToggle({ className = '' }) {
   const [theme, toggle] = useTheme()
   return (
-    <button className="icon-btn" onClick={toggle} aria-label={theme === 'dark' ? t('toLight') : t('toDark')}
+    <button className={`icon-btn ${className}`} onClick={toggle} aria-label={theme === 'dark' ? t('toLight') : t('toDark')}
             title={theme === 'dark' ? t('lightTheme') : t('darkTheme')}>
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>
@@ -51,6 +52,16 @@ function LangToggle() {
   return (
     <button className="lang-btn" onClick={() => setLang(lang === 'de' ? 'en' : 'de')} aria-label={t('langSwitch')} title={t('langSwitch')}>
       <span className={lang === 'de' ? 'on' : ''}>DE</span><span className={lang === 'en' ? 'on' : ''}>EN</span>
+    </button>
+  )
+}
+
+/** Phones: only the current language in the top bar (tap to switch). */
+function LangChip() {
+  const [lang, setLang] = useLang()
+  return (
+    <button className="lang-chip" onClick={() => setLang(lang === 'de' ? 'en' : 'de')} aria-label={t('langSwitch')} title={t('langSwitch')}>
+      {lang.toUpperCase()}
     </button>
   )
 }
@@ -149,6 +160,7 @@ const TABS = [
   ['memory', 'tabMemory', 'memory'],
   ['activity', 'tabActivity', 'activity'],
   ['systems', 'tabSystems', 'cpu'],
+  ['account', 'tabAccount', 'user'],
 ]
 
 function Clock() {
@@ -241,6 +253,7 @@ function Shell() {
   return (
     <div className={`os view-${view}${menuOpen ? '' : ' menu-folded'}`}>
       <header className="topbar hud">
+        <LangChip />
         <Wordmark />
         <span className="edition">{t('edition')}</span>
         <span className="grow" />
@@ -253,7 +266,7 @@ function Shell() {
         </div>
         <Clock />
         <LangToggle />
-        <ThemeToggle />
+        <ThemeToggle className="theme-btn" />
         {me?.role === 'admin' && (
           <button className="icon-btn admin-btn" onClick={() => setView('admin')} aria-label={t('adminTitle')} title={t('adminTitle')}><Icon name="gear" /></button>
         )}
@@ -263,6 +276,9 @@ function Shell() {
             <span className="user-name">{me.display_name}</span>
           </button>
         )}
+        <button className="icon-btn newchat-btn" onClick={() => open(null)} aria-label={t('startNew')} title={t('startNew')}>
+          <Icon name="chatPlus" size={24} />
+        </button>
       </header>
 
       <div className="deck">
@@ -379,6 +395,13 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   // the mic in the composer: speech to text into the message box (nothing is sent by itself)
   const [dictating, setDictating] = useState(false)
   const dictation = useRef(null)
+  // files attached to the next message: { key, id, name, kind, state: 'up' | 'ok' | 'bad', note }
+  const [attached, setAttached] = useState([])
+  const fileInput = useRef(null)
+  // the microphone of a running conversation can be muted (Simon still answers what you type)
+  const [muted, setMutedState] = useState(false)
+  const mutedRef = useRef(false)
+  const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
   // voice: the sphere stays large and only the current words show below it; text: the full chat
   const [mode, setModeState] = useState(() => { try { return localStorage.getItem('simon_mode') || 'voice' } catch { return 'voice' } })
@@ -435,7 +458,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   // spoken: the answer is read aloud (the question came by voice, or a conversation is open)
   // interrupted: the part of Simon's previous answer the user heard before talking over him
   // replaceLast: the user had only paused; this question completes the previous one and replaces it
-  const send = async (text, { allowPaid = false, spoken = false, interrupted = null, replaceLast = false } = {}) => {
+  const send = async (text, { allowPaid = false, spoken = false, interrupted = null, replaceLast = false, files = [] } = {}) => {
     if (busyRef.current) return
     unlockAudio()
     markBusy(true)
@@ -450,6 +473,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     // Voice answers start with the first finished sentence, while the rest is still being written.
     const speaker = spoken || talkRef.current
       ? createSpeaker(speechLang(), {
+        filler: spoken, // a question by voice: "Moment." at once while the answer is worked out
         onStart: () => { ts.speakingSince = performance.now(); setOrb('speaking') },
         onSentence: (s) => {
           const before = heardRef.current
@@ -461,7 +485,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const ctl = new AbortController()
     abortRef.current = ctl
     const now = new Date().toISOString()
-    setMessages((ms) => [...ms, ...(text ? [{ role: 'user', content: text, created_at: now }] : []),
+    setMessages((ms) => [...ms, ...(text ? [{ role: 'user', content: text, created_at: now, files }] : []),
       { role: 'assistant', content: '', cards: [], tools: [], created_at: now }])
     let finished = false
     const finish = async () => {
@@ -477,13 +501,14 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       }
       if (turnRef.current !== turn) return // a newer question, or the user cutting in, took over
       ts.speakingSince = 0
-      setOrb(talkRef.current ? 'listening' : 'idle') // in a conversation Simon simply listens again
+      setOrb(restState()) // in a conversation Simon simply listens again
       armClose()
     }
     try {
       await streamChat({
         message: text, conversation_id: convRef.current, allow_paid: allowPaid, language: currentLang(),
         spoken: !!speaker, ...(interrupted !== null ? { interrupted } : {}), ...(replaceLast ? { replace_last: true } : {}),
+        ...(files.length ? { files: files.map((f) => f.id) } : {}),
       }, (ev) => {
         if (ev.type === 'conversation' && ev.id !== convRef.current) {
           skipLoad.current = true
@@ -526,6 +551,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const startTalk = async () => {
     if (talkRef.current) return
     unlockAudio()
+    prepareFillers(speechLang()) // the short "Moment." phrases for this voice, ready before the first answer
     setMode('voice')
     if (dictation.current) stopDictation()
     if (!micSupported()) return startListening()
@@ -554,8 +580,35 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     ts.parts = []
     ts.interrupted = null
     ts.replaceLast = false
+    mutedRef.current = false
+    setMutedState(false)
     setInterim('')
     if (!busyRef.current && !ts.speakingSince) setOrb('idle')
+  }
+
+  const toggleMute = () => {
+    const on = !mutedRef.current
+    mutedRef.current = on
+    setMutedState(on)
+    mic.current?.setMuted(on)
+    setInterim(on ? t('mutedNote') : '')
+    if (!busyRef.current && !talkState.current.speakingSince) setOrb(on ? 'idle' : 'listening')
+  }
+
+  // the + in the input box: attach files (their text goes to Simon with the next message)
+  const onFiles = async (e) => {
+    const list = [...(e.target.files || [])].slice(0, 6)
+    e.target.value = ''
+    for (const f of list) {
+      const key = `${Date.now()}-${Math.random()}`
+      const set = (patch) => setAttached((a) => a.map((x) => (x.key === key ? { ...x, ...patch } : x)))
+      setAttached((a) => [...a, { key, name: f.name, state: 'up', kind: f.type.startsWith('image/') ? 'image' : 'file' }])
+      if (f.size > 4_000_000) { set({ state: 'bad', note: t('fileTooBig') }); continue }
+      try {
+        const r = await uploadFile(f)
+        set({ state: r.readable ? 'ok' : 'bad', id: r.id, kind: r.kind, note: r.readable ? '' : t('fileUnreadable') })
+      } catch (x) { set({ state: 'bad', note: x.message }) }
+    }
   }
 
   const dropLastExchange = (ms) => {
@@ -756,7 +809,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     ts.replay = false
     ts.speakingSince = 0
     setSpoken(null)
-    setOrb(talkRef.current ? 'listening' : 'idle')
+    setOrb(restState())
   }
 
   const decide = async (msgIndex, actionId, verdict) => {
@@ -772,11 +825,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const submit = (e) => {
     e?.preventDefault()
     const text = input.trim()
-    if (!text || busy) return
+    const ready = attached.filter((a) => a.state === 'ok')
+    if (attached.some((a) => a.state === 'up')) return // still uploading
+    const message = text || (ready.length ? t('fileOnly') : '')
+    if (!message || busy) return
     if (dictation.current) stopDictation()
     setInput('')
+    setAttached([])
     if (!talkRef.current) setMode('text') // typing in a running conversation keeps the voice view
-    send(text)
+    send(message, { files: ready.map((a) => ({ id: a.id, name: a.name, kind: a.kind })) })
   }
 
   const onKey = (e) => {
@@ -787,8 +844,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const voiceMode = !empty && mode === 'voice'
   const hint = t(`h_${orb}`)
   const lastAi = [...messages].reverse().find((m) => m.role === 'assistant')
-  const subtitle = orb === 'speaking' && spoken ? spoken.all.slice(spoken.from) : ''
-  const caption = interim || subtitle || (orb === 'thinking' ? (lastAi?.status || t('thinking')) : null)
+  const voiceView = mode === 'voice' // the large sphere with the text box (also before the first question)
+  const greetText = `${greeting()}${me?.display_name ? `, ${me.display_name}` : ''}. ${t('online2')}`
+  const canSend = !!input.trim() || attached.some((a) => a.state === 'ok')
 
   // the round button on the right of the composer: send (when there is text), else switch voice <-> text
   const toVoice = () => { setMode('voice'); if (!talkRef.current) startTalk() }
@@ -802,38 +860,35 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             <Sphere state={orb} />
           </button>
           <div className="stage-text">
-            {(empty || voiceMode) && <p className="core-name" aria-hidden="true">SIMON</p>}
+            {(empty || voiceView) && <p className="core-name" aria-hidden="true">SIMON</p>}
             <div className="pill-row">
               <div className="states" role="status" aria-label={t(`s_${orb}`)}>
                 {STATES.map((s) => <span key={s} className={s === orb ? `on ${s}` : ''}>{t(`s_${s}`)}</span>)}
               </div>
             </div>
-            {empty ? (
+            {voiceView ? (
+              <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
+                          greet={empty ? greetText : ''} lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
+            ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
                 <p className="welcome-sub">{t('welcomeSub', { hint })}</p>
               </>
-            ) : voiceMode ? (
-              <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
-            ) : (
-              <p className="caption" aria-live="polite">{caption || hint}</p>
-            )}
+            ) : null}
           </div>
         </section>
 
         <div className="scroll">
-          {voiceMode ? null : empty ? (
-            <div className="suggestions">
-              {SUGGESTIONS.map(([tag, q]) => (
-                <button key={q} onClick={() => send(t(q))}><span className="sugg-tag">{t(tag)}</span>{t(q)}</button>
-              ))}
-            </div>
-          ) : (
+          {voiceMode || empty ? null : (
             <div className="thread">
               {messages.map((m, i) => m.role === 'user' ? (
                 <div key={m.id || i} className="msg-user">
                   <span className="msg-label">{t('you')} · {timeOf(m)}</span>
+                  {m.files?.length > 0 && (
+                    <div className="msg-files">
+                      {m.files.map((f) => <span key={f.id} className="attach-chip ok"><Icon name={f.kind === 'image' ? 'image' : 'file'} size={15} /><span>{f.name}</span></span>)}
+                    </div>
+                  )}
                   <p>{m.content}</p>
                 </div>
               ) : (
@@ -894,28 +949,50 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       </div>
 
       <form className="composer" onSubmit={submit}>
-        <div className={`composer-box ${dictating ? 'dictating' : orb}`}>
+        <div className="composer-box">
+          {attached.length > 0 && (
+            <div className="attach-row">
+              {attached.map((a) => (
+                <span key={a.key} className={`attach-chip ${a.state}`} title={a.note || a.name}>
+                  <Icon name={a.kind === 'image' ? 'image' : 'file'} size={15} /><span>{a.name}</span>
+                  {a.state === 'up' && <i className="spin" aria-label={t('uploading')} />}
+                  <button type="button" onClick={() => setAttached((x) => x.filter((y) => y.key !== a.key))} aria-label={t('removeFile')} title={t('removeFile')}>
+                    <Icon name="x" size={13} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <textarea ref={textarea} rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey}
                     placeholder={dictating ? t('dictatingPh') : orb === 'listening' ? t('listeningPh') : t('placeholder')} aria-label={t('message')} />
           <div className="composer-row" onMouseDown={(e) => { if (e.target.closest('button') && document.activeElement === textarea.current) e.preventDefault() }}>
-            <button type="button" className="cbtn" onClick={onNew} aria-label={t('startNew')} title={t('startNew')}>
-              <Icon name="chatPlus" size={19} />
+            <button type="button" className="cbtn" onClick={() => fileInput.current?.click()} aria-label={t('attach')} title={t('attach')}>
+              <Icon name="plusCircle" size={24} />
             </button>
+            <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
+                   accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
             <VoiceChip voices={voices} onPreview={() => speakAgain(t('voiceSample'))} />
             <span className="grow" />
-            <button type="button" className={dictating ? 'cbtn rec' : 'cbtn'} onClick={toggleDictation}
-                    aria-label={dictating ? t('dictateStop') : t('dictate')} title={dictating ? t('dictateStop') : t('dictate')}>
-              <Icon name={dictating ? 'check' : 'mic'} size={19} />
-            </button>
-            {input.trim() ? (
-              <button className="send" disabled={busy} aria-label={t('send')} title={t('send')}><Icon name="arrowUp" size={18} /></button>
+            {talk ? ( /* in a conversation the mic mutes and unmutes, like in a phone call */
+              <button type="button" className={muted ? 'cbtn on' : 'cbtn'} onClick={toggleMute}
+                      aria-label={muted ? t('unmute') : t('mute')} aria-pressed={muted} title={muted ? t('unmute') : t('mute')}>
+                <Icon name={muted ? 'micOff' : 'mic'} size={24} />
+              </button>
+            ) : (
+              <button type="button" className={dictating ? 'cbtn rec' : 'cbtn'} onClick={toggleDictation}
+                      aria-label={dictating ? t('dictateStop') : t('dictate')} title={dictating ? t('dictateStop') : t('dictate')}>
+                <Icon name={dictating ? 'check' : 'mic'} size={24} />
+              </button>
+            )}
+            {canSend ? (
+              <button className="send" disabled={busy} aria-label={t('send')} title={t('send')}><Icon name="arrowUp" size={22} /></button>
             ) : voiceMode || (empty && mode === 'voice') ? (
               <button type="button" className="cbtn mode" onClick={toText} aria-label={t('toText')} title={t('toText')}>
-                <Icon name="chatText" size={19} />
+                <Icon name="chatText" size={24} />
               </button>
             ) : (
               <button type="button" className="cbtn mode" onClick={toVoice} aria-label={t('toVoice')} title={t('toVoice')}>
-                <Icon name="wave" size={19} />
+                <Icon name="wave" size={24} />
               </button>
             )}
           </div>
@@ -939,7 +1016,7 @@ function windowFrom(text, from) {
  * lines). The lines have a fixed height, so nothing moves while the text changes. While Simon speaks
  * the window follows his voice (estimated from his speaking pace); afterwards it shows the end of his answer.
  */
-function VoiceStrip({ messages, orb, interim, spoken, hint, lines, onOpenText }) {
+function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpenText }) {
   const box = useRef(null)
   const [perLine, setPerLine] = useState(40) // characters that fit in one line
   const [, tick] = useState(0)
@@ -973,6 +1050,7 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, lines, onOpenText })
     simon = windowFrom(spoken.all, Math.max(spoken.from, Math.floor(at - perLine * lines * 0.45)))
   } else if (orb === 'thinking') simon = lastAi?.status || t('thinking')
   else if (lastAi?.error) simon = lastAi.error
+  else if (greet) simon = greet
   else if (lastAi?.content) {
     const all = speakable(lastAi.content)
     simon = windowFrom(all, all.length - Math.floor(perLine * lines * 0.85))
@@ -1008,7 +1086,9 @@ function VoiceChip({ voices, onPreview }) {
   }, [open])
   const list = voices?.[lang] || []
   if (!list.length) return null
-  const voice = list.some((v) => v.key === prefs[lang]) ? prefs[lang] : (voices[`default_${lang}`] || list[0].key)
+  const has = (key) => list.some((v) => v.key === key)
+  // the administrator's default voice may not be offered (e.g. no Fish Audio key): then the first one
+  const voice = has(prefs[lang]) ? prefs[lang] : has(voices[`default_${lang}`]) ? voices[`default_${lang}`] : list[0].key
   const speed = voices.speeds.includes(prefs.speed) ? prefs.speed : voices.default_speed
   const change = (patch) => { setPrefs(setVoicePrefs(patch)); onPreview() }
   const speedNames = [t('speedCalm'), t('speedNormal'), t('speedBrisk')]
