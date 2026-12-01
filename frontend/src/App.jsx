@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
   MIC, createSpeaker, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
@@ -193,6 +194,13 @@ function Shell() {
   const [orb, setOrb] = useState('idle') // shared with the telemetry panel
   // phones and tablets: the bottom menu can be folded away (the chosen state is kept on the device)
   const [menuOpen, setMenuOpen] = useState(() => { try { return localStorage.getItem('simon_menu') !== 'folded' } catch { return true } })
+  const [drawer, setDrawer] = useState(false) // the ≡ menu (phones)
+  useEffect(() => {
+    if (!drawer) return undefined
+    const esc = (e) => { if (e.key === 'Escape') setDrawer(false) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [drawer])
   const toggleMenu = () => {
     setMenuOpen(!menuOpen)
     try { localStorage.setItem('simon_menu', menuOpen ? 'folded' : 'open') } catch { /* private mode */ }
@@ -255,6 +263,7 @@ function Shell() {
       <header className="topbar hud">
         <LangChip />
         <Wordmark />
+        <div id="topbar-slot" className="topbar-slot" />
         <span className="edition">{t('edition')}</span>
         <span className="grow" />
         <div className="pills" aria-label="Status">
@@ -277,9 +286,40 @@ function Shell() {
           </button>
         )}
         <button className="icon-btn newchat-btn" onClick={() => open(null)} aria-label={t('startNew')} title={t('startNew')}>
-          <Icon name="chatPlus" size={24} />
+          <Icon name="chatPlus" size={22} />
+        </button>
+        <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label={t('menu')} title={t('menu')} aria-expanded={drawer}>
+          <Icon name="menu" size={22} />
         </button>
       </header>
+
+      {drawer && ( /* phones: everything in one place - new chat, recent conversations, pages, theme, language */
+        <div className="drawer-wrap" onClick={() => setDrawer(false)}>
+          <nav className="drawer" aria-label={t('menu')} onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <Wordmark />
+              <button className="icon-btn" onClick={() => setDrawer(false)} aria-label={t('close')} title={t('close')}><Icon name="x" size={22} /></button>
+            </div>
+            <button className="drawer-item strong" onClick={() => { open(null); setDrawer(false) }}>
+              <Icon name="chatPlus" size={22} /><span>{t('newSession')}</span>
+            </button>
+            {convs.length > 0 && <p className="drawer-title">{t('recent')}</p>}
+            {convs.slice(0, 5).map((c) => (
+              <button key={c.id} className={view === 'core' && c.id === convId ? 'drawer-item small on' : 'drawer-item small'}
+                      onClick={() => { open(c.id); setDrawer(false) }}>
+                <span>{c.title}</span>
+              </button>
+            ))}
+            <p className="drawer-title">{t('menu')}</p>
+            {[...TABS, ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
+              <button key={k} className={view === k ? 'drawer-item on' : 'drawer-item'} onClick={() => { setView(k); setDrawer(false) }}>
+                <Icon name={icon} size={22} /><span>{t(label)}</span>
+              </button>
+            ))}
+            <div className="drawer-foot"><LangToggle /><ThemeToggle /></div>
+          </nav>
+        </div>
+      )}
 
       <div className="deck">
         <aside className="wing wing-left" aria-label={t('neuralCore')}>
@@ -346,7 +386,7 @@ function Shell() {
           <nav className="tabbar" aria-label="Navigation">
             {TABS.map(([k, label, icon]) => (
               <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)} aria-current={view === k ? 'page' : undefined}>
-                <Icon name={icon} size={20} /><span>{t(label)}</span>
+                <Icon name={icon} size={22} /><span>{t(label)}</span>
               </button>
             ))}
           </nav>
@@ -404,6 +444,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
   const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
+  const phone = useMedia('(max-width: 899px)') // text mode on phones: the small sphere sits in the top bar
+  const [slot, setSlot] = useState(null)
+  useEffect(() => { setSlot(document.getElementById('topbar-slot')) }, [])
   // voice: the sphere stays large and only the current words show below it; text: the full chat
   const [mode, setModeState] = useState(() => { try { return localStorage.getItem('simon_mode') || 'voice' } catch { return 'voice' } })
   const setMode = (m) => { setModeState(m); try { localStorage.setItem('simon_mode', m) } catch { /* private mode */ } }
@@ -853,6 +896,13 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   // voice mode: a picture Simon just created is shown where the sphere is (× brings the sphere back)
   const picture = voiceView && !empty ? lastAi?.cards?.find((c) => c.type === 'image') : null
   const showPic = picture && picture.url !== hiddenPic
+  const inTopBar = phone && !(empty || voiceMode)
+  const miniStatus = (
+    <div className="mini-status">
+      <button className="mini-sphere" onClick={micClick} aria-label={hint} title={hint}><Sphere state={orb} /></button>
+      <div className="states" role="status" aria-label={t(`s_${orb}`)}><span className={`on ${orb}`}>{t(`s_${orb}`)}</span></div>
+    </div>
+  )
   const canSend = !!input.trim() || attached.some((a) => a.state === 'ok')
 
   // the round button on the right of the composer: send (when there is text), else switch voice <-> text
@@ -862,6 +912,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   return (
     <div className={empty || voiceMode ? 'core welcome' : 'core live'}>
       <div className="core-body">
+        {inTopBar ? (slot && createPortal(miniStatus, slot)) : (
         <section className="reactor-stage" aria-label="Simon">
           {showPic ? (
             <div className="pic-stage">
@@ -869,9 +920,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                 <img src={picture.url} alt={picture.prompt || ''} />
               </a>
               <div className="pic-actions">
-                <a className="cbtn" href={picture.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={20} /></a>
+                <a className="cbtn" href={picture.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={22} /></a>
                 <button type="button" className="cbtn" onClick={() => setHiddenPic(picture.url)} aria-label={t('backToSphere')} title={t('backToSphere')}>
-                  <Icon name="x" size={20} />
+                  <Icon name="x" size={22} />
                 </button>
               </div>
             </div>
@@ -898,6 +949,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             ) : null}
           </div>
         </section>
+        )}
 
         <div className="scroll">
           {voiceMode || empty ? null : (
@@ -991,7 +1043,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                     placeholder={dictating ? t('dictatingPh') : orb === 'listening' ? t('listeningPh') : t('placeholder')} aria-label={t('message')} />
           <div className="composer-row" onMouseDown={(e) => { if (e.target.closest('button') && document.activeElement === textarea.current) e.preventDefault() }}>
             <button type="button" className="cbtn" onClick={() => fileInput.current?.click()} aria-label={t('attach')} title={t('attach')}>
-              <Icon name="plusCircle" size={24} />
+              <Icon name="plusCircle" size={22} />
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
@@ -1000,23 +1052,23 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             {talk ? ( /* in a conversation the mic mutes and unmutes, like in a phone call */
               <button type="button" className={muted ? 'cbtn on' : 'cbtn'} onClick={toggleMute}
                       aria-label={muted ? t('unmute') : t('mute')} aria-pressed={muted} title={muted ? t('unmute') : t('mute')}>
-                <Icon name={muted ? 'micOff' : 'mic'} size={24} />
+                <Icon name={muted ? 'micOff' : 'mic'} size={22} />
               </button>
             ) : (
               <button type="button" className={dictating ? 'cbtn rec' : 'cbtn'} onClick={toggleDictation}
                       aria-label={dictating ? t('dictateStop') : t('dictate')} title={dictating ? t('dictateStop') : t('dictate')}>
-                <Icon name={dictating ? 'check' : 'mic'} size={24} />
+                <Icon name={dictating ? 'check' : 'mic'} size={22} />
               </button>
             )}
             {canSend ? (
               <button className="send" disabled={busy} aria-label={t('send')} title={t('send')}><Icon name="arrowUp" size={22} /></button>
             ) : voiceMode || (empty && mode === 'voice') ? (
               <button type="button" className="cbtn mode" onClick={toText} aria-label={t('toText')} title={t('toText')}>
-                <Icon name="chatText" size={24} />
+                <Icon name="chatText" size={22} />
               </button>
             ) : (
               <button type="button" className="cbtn mode" onClick={toVoice} aria-label={t('toVoice')} title={t('toVoice')}>
-                <Icon name="wave" size={24} />
+                <Icon name="wave" size={22} />
               </button>
             )}
           </div>

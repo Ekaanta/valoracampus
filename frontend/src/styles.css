@@ -697,3 +697,40 @@ input, select, textarea { border-radius: 10px; }
 .pic-actions .cbtn { width: 40px; height: 40px; background: var(--panel-solid); border: 1px solid var(--line-2); color: var(--ink); text-decoration: none; }
 .voice-strip .vs-card { position: absolute; top: 8px; right: 8px; left: auto; bottom: auto; transform: none; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 50%; }
 .voice-strip:has(.vs-card) .vs-user { padding: 0 34px; }
+
+/* ============================================================ round 6: one standard size, ≡ menu, status in the top bar
+   Every icon is 22 px; every round button and every chip is 44 px high. */
+.cbtn, .composer .send, .newchat-btn, .menu-btn, .pic-actions .cbtn { width: 44px; height: 44px; }
+.voice-chip { height: 44px; }
+.menu-btn, .topbar-slot { display: none; }
+.mini-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mini-sphere { position: relative; width: 40px; height: 40px; flex: none; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
+
+.drawer-wrap { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(2, 6, 20, .5); animation: fadein .18s ease-out; }
+.drawer { width: min(330px, 86vw); height: 100%; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  background: var(--panel-solid); border-left: 1px solid var(--line-2); box-shadow: -20px 0 50px -20px rgba(0, 0, 0, .5); animation: slidein .22s ease-out; }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes slidein { from { transform: translateX(36px); opacity: 0; } }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 8px 6px; }
+.drawer-head .icon-btn { width: 44px; height: 44px; }
+.drawer-title { font: 500 10px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); margin: 12px 8px 4px; }
+.drawer-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; text-align: left; font-size: 15px; color: var(--ink); }
+.drawer-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-item .icon { flex: none; color: var(--ink-2); }
+.drawer-item:hover, .drawer-item.on { background: var(--panel-2); }
+.drawer-item.on .icon { color: var(--hud-text); }
+.drawer-item.small { min-height: 40px; font-size: 14px; color: var(--ink-2); }
+.drawer-item.strong { border: 1px solid var(--line-2); margin-bottom: 4px; }
+.drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding: 14px 4px 0; border-top: 1px solid var(--line); }
+.drawer-foot .icon-btn { width: 44px; height: 44px; }
+
+@media (max-width: 899px) {
+  .topbar > .grow { display: none; }
+  .topbar-slot { display: flex; flex: 1; justify-content: center; min-width: 0; }
+  .menu-btn { display: inline-grid; place-items: center; color: var(--ink); }
+  .newchat-btn { margin-left: 0; }
+  .lang-chip { height: 44px; min-width: 52px; }
+}
+.drawer .wordmark { display: inline; }
+.drawer .lang-btn { display: inline-flex; }
