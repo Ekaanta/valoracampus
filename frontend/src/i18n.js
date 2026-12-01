@@ -79,6 +79,7 @@ const EN = {
   // activity kinds
   k_tool: 'tool', k_memory: 'memory', k_llm_failover: 'switch', k_llm_error: 'error', k_approval_requested: 'approval',
   k_approval_executed: 'confirmed', k_approval_rejected: 'rejected', k_paid_approval_needed: 'paid?', k_memory_error: 'error', k_tts_fallback: 'voice',
+  k_image_created: 'picture', k_image_fallback: 'picture', k_vision_fallback: 'picture', k_admin: 'admin',
   learned: 'Learned {n} new fact(s)',
   failover: '{name} was busy, switched provider',
   limitHit: 'Free usage limit reached', aiDown: 'No AI provider reachable',
@@ -139,7 +140,7 @@ const EN = {
   chartAria: '{name} price chart, {dir} {p} percent', up: 'up', down: 'down',
   // tools
   t_get_weather: 'Checking the weather', t_get_crypto: 'Reading crypto markets', t_get_stock: 'Reading stock markets',
-  t_web_search: 'Searching the web', t_read_webpage: 'Reading a page', t_show_route: 'Planning the route',
+  t_web_search: 'Searching the web', t_read_webpage: 'Reading a page', t_show_route: 'Planning the route', t_create_image: 'Creating the picture',
   t_create_reminder: 'Setting a reminder', t_list_reminders: 'Checking reminders', t_cancel_reminder: 'Cancelling a reminder',
   t_remember: 'Saving to memory', t_search_memory: 'Searching memory', t_prepare_crypto_trade: 'Preparing the order',
   t_confirm_action: 'Confirming', t_cancel_action: 'Cancelling',
@@ -219,6 +220,7 @@ const DE = {
   cat_profile: 'Profil', cat_preference: 'Vorliebe', cat_project: 'Projekt', cat_decision: 'Entscheidung', cat_task: 'Aufgabe', cat_other: 'Sonstiges',
   k_tool: 'Werkzeug', k_memory: 'Gedächtnis', k_llm_failover: 'Wechsel', k_llm_error: 'Fehler', k_approval_requested: 'Freigabe',
   k_approval_executed: 'bestätigt', k_approval_rejected: 'abgelehnt', k_paid_approval_needed: 'bezahlt?', k_memory_error: 'Fehler', k_tts_fallback: 'Stimme',
+  k_image_created: 'Bild', k_image_fallback: 'Bild', k_vision_fallback: 'Bild', k_admin: 'Admin',
   learned: '{n} neue Information(en) gelernt',
   failover: '{name} war ausgelastet, Anbieter gewechselt',
   limitHit: 'Kostenloses Limit erreicht', aiDown: 'Kein KI-Anbieter erreichbar',
@@ -277,7 +279,7 @@ const DE = {
   st_done: 'Ausgeführt', st_failed: 'Nicht ausgeführt', st_rejected: 'Abgelehnt',
   chartAria: 'Kursverlauf {name}, {dir} {p} Prozent', up: 'plus', down: 'minus',
   t_get_weather: 'Prüfe das Wetter', t_get_crypto: 'Lese Kryptomärkte', t_get_stock: 'Lese Aktienmärkte',
-  t_web_search: 'Suche im Web', t_read_webpage: 'Lese eine Seite', t_show_route: 'Plane die Route',
+  t_web_search: 'Suche im Web', t_read_webpage: 'Lese eine Seite', t_show_route: 'Plane die Route', t_create_image: 'Erstelle das Bild',
   t_create_reminder: 'Lege eine Erinnerung an', t_list_reminders: 'Prüfe Erinnerungen', t_cancel_reminder: 'Lösche eine Erinnerung',
   t_remember: 'Speichere im Gedächtnis', t_search_memory: 'Durchsuche das Gedächtnis', t_prepare_crypto_trade: 'Bereite die Order vor',
   t_confirm_action: 'Bestätige', t_cancel_action: 'Breche ab',

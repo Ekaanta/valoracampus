@@ -521,7 +521,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           patchLast((m) => ({ ...m, status: null, content: m.content + ev.text }))
         }
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
-        else if (['chart', 'link', 'approval'].includes(ev.type)) patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev] }))
+        else if (['chart', 'link', 'image', 'approval'].includes(ev.type)) patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev] }))
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
         else if (ev.type === 'error') patchLast((m) => ({ ...m, error: ev.message, retryable: !!ev.retryable, retryAfter: ev.retry_after || 0 }))
         else if (ev.type === 'done') finish() // the server keeps learning memories after this

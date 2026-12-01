@@ -687,3 +687,4 @@ input, select, textarea { border-radius: 10px; }
 .imgcard .btn { text-decoration: none; color: var(--ink); }
 .msg-thumb { width: 132px; max-height: 132px; object-fit: cover; border-radius: 14px; border: 1px solid var(--line-2); }
 .chip-thumb { width: 22px; height: 22px; flex: none; border-radius: 6px; object-fit: cover; }
+.feed .kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
