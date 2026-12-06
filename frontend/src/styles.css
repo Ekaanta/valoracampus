@@ -23,11 +23,11 @@
   --core-hi: #D6E4FF;
   --glow: .5;
   --reactor-blend: source-over;
-  --accent: #D2690A;
+  --accent: #B46A00;
   --on-accent: #FFFFFF;
   --accent-soft: rgba(47, 107, 224, .12);
   --amber: #B46A00;
-  --ok: #D2690A;
+  --ok: #B46A00;
   --bad: #C43B3B;
   --violet: #6D4ED6;
   --rose: #C2417A;
@@ -62,11 +62,11 @@
   --core-hi: #F2F6FF;
   --glow: 1;
   --reactor-blend: lighter;
-  --accent: #FF9E45;
+  --accent: #FFB547;
   --on-accent: #020614;
   --accent-soft: rgba(143, 180, 255, .14);
   --amber: #FFB547;
-  --ok: #FF9E45;
+  --ok: #FFB547;
   --bad: #FF6F6F;
   --violet: #C4A8FF;
   --rose: #FF7EB3;
