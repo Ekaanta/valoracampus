@@ -88,6 +88,10 @@ class Settings(BaseSettings):
     image_model_ovh: str = "stable-diffusion-xl-base-v10"
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"  # with the Cloudflare keys: reliable, free daily quota
     pollinations_key: str = ""  # optional free key from enter.pollinations.ai: fewer limits than without a key
+    # moving video scenes: free Hugging Face Spaces running LTX-Video (comma list, tried in turn; "" = off,
+    # then videos use moving pictures only). HF_TOKEN (free account, huggingface.co/settings/tokens) = more free GPU time
+    video_spaces: str = "lightricks-ltx-video-distilled"
+    hf_token: str = ""
     # 3) Ollama: local models on the server (leave empty where no Ollama runs)
     ollama_url: str = "http://127.0.0.1:11434/v1"
     ollama_model: str = ""

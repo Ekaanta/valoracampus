@@ -400,11 +400,13 @@ def _create_image(args: dict, ctx: ToolContext) -> dict:
 
 
 @tool("create_video",
-      "Produce a short video with AI pictures, a spoken voice-over and subtitles (a reel, clip, advertisement, story "
-      "or explainer). The app makes the pictures, records the voice and renders the video file; it takes one to two "
-      "minutes. Write the scenes yourself: 3 to 8 scenes; each with the narration that is spoken (in the user's "
-      "language, one or two short sentences) and an English picture prompt (detailed, cinematic, the same visual "
-      "style and the same main character or product in every scene).",
+      "Produce a short AI video with a spoken voice-over and subtitles (a reel, clip, advertisement, story or "
+      "explainer). The app makes one AI picture per scene, turns each picture into a real AI video clip (moving "
+      "scene), records the voice and renders the video file; it takes one to three minutes. Write the scenes "
+      "yourself: for a short clip (about 10 to 15 seconds, the default) 2 or 3 scenes, for a longer explainer up to "
+      "8; each with the narration that is spoken (in the user's language, one or two short sentences) and an "
+      "English picture prompt (detailed, cinematic, describe the motion too, the same visual style and the same "
+      "main character or product in every scene).",
       {"title": {"type": "string", "description": "short title"},
        "format": {"type": "string", "enum": ["reel", "landscape", "square"], "description": "reel = 9:16 (Instagram, TikTok)"},
        "scenes": {"type": "array", "items": {"type": "object", "properties": {
@@ -422,7 +424,7 @@ def _create_video(args: dict, ctx: ToolContext) -> dict:
                    "format": fmt, "lang": ctx.language, "scenes": scenes})
     log_activity("video_planned", f"Video planned: {args.get('title')} ({len(scenes)} scenes)", user_id=ctx.user_id)
     return {"shown_to_user": True, "scenes": len(scenes),
-            "note": "The app is now producing the video (pictures, voice-over, subtitles); it takes one to two minutes. "
+            "note": "The app is now producing the video (AI pictures and clips, voice-over, subtitles); it takes one to three minutes. "
                     "Tell the user that briefly. Do not repeat the script."}
 
 
@@ -478,6 +480,83 @@ def _currency(args: dict, ctx: ToolContext) -> dict:
     return {"amount": amount, "from": base, "date": data.get("time_last_update_utc"),
             "results": {c: round(amount * rates[c], 4) for c in targets if c in rates},
             "unknown": [c for c in targets if c not in rates], "source": "open.er-api.com"}
+
+
+# --------------------------------------------------------------------- the app's special views
+@tool("open_camera",
+      "Open the camera (or screen sharing) in the app so you can see what the user shows you. Use it when the user "
+      "asks you to look at something ('look at this', 'what is this?', 'what do you see?') and no picture is "
+      "attached. While the camera window is open, every question of the user automatically comes with the current "
+      "picture.",
+      {})
+def _open_camera(args: dict, ctx: ToolContext) -> dict:
+    ctx.ui.append({"type": "look"})
+    return {"opened": True, "note": "The camera window is open now. Briefly ask the user to show you the thing and "
+                                    "to ask again (or tap 'Ask Simon'); you will then see the picture."}
+
+
+INTERPRETER_LANGS = ["de", "en", "bn", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "ar", "hi", "ur", "zh", "ja"]
+
+
+@tool("start_interpreter",
+      "Open the live interpreter in the app: two people speak different languages, the app translates each "
+      "sentence and speaks it aloud in the other language. Use it when the user asks you to interpret or "
+      "translate a conversation live.",
+      {"source": {"type": "string", "enum": INTERPRETER_LANGS, "description": "the user's language"},
+       "target": {"type": "string", "enum": INTERPRETER_LANGS, "description": "the other person's language"}})
+def _start_interpreter(args: dict, ctx: ToolContext) -> dict:
+    source = args.get("source") if args.get("source") in INTERPRETER_LANGS else ctx.language
+    target = args.get("target") if args.get("target") in INTERPRETER_LANGS else None
+    ctx.ui.append({"type": "interpreter", "source": source, "target": target})
+    return {"opened": True, "note": "The interpreter is open. In one short sentence tell the user to tap the "
+                                    "microphone of the person who speaks."}
+
+
+# --------------------------------------------------------------------- morning briefing
+@tool("morning_briefing",
+      "The user's daily briefing in one step: date, weather and forecast for today, today's and tomorrow's "
+      "reminders and appointments, the top news headlines and the crypto markets (Bitcoin, Ethereum). Use it when "
+      "the user says good morning, asks for their briefing, a daily update or 'what's new today'. Then present it "
+      "like a personal assistant: a short greeting, then weather, appointments, 3 to 5 headlines in one sentence "
+      "each, markets; spoken naturally, no lists of links.",
+      {"city": {"type": "string", "description": "empty = the user's city"},
+       "news_topic": {"type": "string", "description": "optional topic for the headlines"}})
+def _morning_briefing(args: dict, ctx: ToolContext) -> dict:
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import timedelta
+    tz = ZoneInfo(store.get_settings()["timezone"])
+    now = datetime.now(tz)
+
+    def safe(fn):
+        try:
+            return fn()
+        except Exception as err:
+            return {"error": f"{type(err).__name__}: {err}"[:200]}
+
+    def markets():
+        data = HTTP.get("https://api.coingecko.com/api/v3/simple/price",
+                        params={"ids": "bitcoin,ethereum", "vs_currencies": "eur,usd", "include_24hr_change": "true"}).json()
+        return {coin: {"eur": v.get("eur"), "usd": v.get("usd"), "change_24h_pct": round(v.get("eur_24h_change") or 0, 2)}
+                for coin, v in data.items()}
+
+    def reminders():
+        end = (now + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        with SessionLocal() as s:
+            rows = s.scalars(select(Reminder).where(Reminder.status == "scheduled", Reminder.user_id == ctx.user_id,
+                                                    Reminder.due_at < end).order_by(Reminder.due_at)).all()
+        return [{"text": r.text, "due_local": r.due_at.astimezone(tz).strftime("%a %d.%m. %H:%M")} for r in rows]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:  # all sources at the same time: a briefing in a few seconds
+        weather = pool.submit(safe, lambda: _weather({"city": args.get("city"), "days": 2}, ctx))
+        news = pool.submit(safe, lambda: _news({"topic": args.get("news_topic")}, ctx))
+        crypto = pool.submit(safe, markets)
+        todo = pool.submit(safe, reminders)
+        headlines = news.result()
+        if isinstance(headlines, dict) and headlines.get("headlines"):
+            headlines = [{"title": h["title"], "source": h["source"]} for h in headlines["headlines"][:6]]
+        return {"local_time": now.strftime("%A, %d %B %Y, %H:%M"), "weather": weather.result(),
+                "reminders_today_and_tomorrow": todo.result(), "headlines": headlines,
+                "crypto": crypto.result(), "note": "Markets: information only, not financial advice."}
 
 
 # --------------------------------------------------------------------- reminders

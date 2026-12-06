@@ -320,7 +320,8 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
                 before = len(ctx.ui)
                 result = call_tool(name, args, ctx)
                 for card in ctx.ui[before:]:
-                    cards.append(card)
+                    if card["type"] not in ("look", "interpreter"):  # these only open a view once, nothing to keep
+                        cards.append(card)
                     yield card
                 yield {"type": "tool", "name": name, "status": "error" if "error" in result else "done"}
                 messages.append({"role": "tool", "tool_call_id": tc["id"],
