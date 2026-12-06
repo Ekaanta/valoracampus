@@ -931,9 +931,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
           ) : showPic ? (
             <div className="pic-stage">
-              <a className="pic-frame" href={picture.url} target="_blank" rel="noreferrer" title={t('openPicture')}>
-                <img src={picture.url} alt={picture.prompt || ''} />
-              </a>
+              <ZoomImage className="pic-frame" src={picture.url} alt={picture.prompt || ''} />
               <div className="pic-actions">
                 <a className="cbtn" href={picture.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={22} /></a>
                 <button type="button" className="cbtn" onClick={() => setHiddenPic(picture.url)} aria-label={t('backToSphere')} title={t('backToSphere')}>
@@ -1057,8 +1055,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           <textarea ref={textarea} rows={1} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey}
                     placeholder={dictating ? t('dictatingPh') : orb === 'listening' ? t('listeningPh') : t('placeholder')} aria-label={t('message')} />
           <div className="composer-row" onMouseDown={(e) => { if (e.target.closest('button') && document.activeElement === textarea.current) e.preventDefault() }}>
-            <button type="button" className="cbtn" onClick={() => fileInput.current?.click()} aria-label={t('attach')} title={t('attach')}>
-              <Icon name="plusCircle" size={22} />
+            <button type="button" className="cbtn attach" onClick={() => fileInput.current?.click()} aria-label={t('attach')} title={t('attach')}>
+              <Icon name="plus" size={26} />
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
@@ -1188,7 +1186,7 @@ function VoiceChip({ voices, onPreview }) {
     <div className="voice-chip-wrap" ref={wrap}>
       <button type="button" className="voice-chip" onClick={() => setOpen(!open)} aria-expanded={open}
               aria-label={`${t('voiceLabel')}: ${current?.name}`} title={t('voiceLabel')}>
-        <span>{current?.name}</span><Icon name={open ? 'chevDown' : 'chevUp'} size={13} />
+        <span>{t('voiceChip')}</span><Icon name={open ? 'chevDown' : 'chevUp'} size={13} />
       </button>
       {open && (
         <div className="voice-menu" role="dialog" aria-label={t('voiceLabel')}>
@@ -1243,13 +1241,43 @@ async function shrinkImage(file) {
   } catch { return file } // e.g. a format the browser cannot open: sent as it is
 }
 
+/** A picture that opens full size inside the app: a new window could not be closed in the installed app. */
+function ZoomImage({ src, alt, className, lazy = false }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={t('openPicture')} title={t('openPicture')}>
+        <img src={src} alt={alt} loading={lazy ? 'lazy' : undefined} />
+      </button>
+      {open && createPortal(
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label={t('openPicture')} onClick={() => setOpen(false)}>
+          <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
+          <div className="lightbox-actions" onClick={(e) => e.stopPropagation()}>
+            <a className="cbtn" href={src} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={22} /></a>
+            <button type="button" className="cbtn" onClick={() => setOpen(false)} aria-label={t('close')} title={t('close')} autoFocus>
+              <Icon name="x" size={22} />
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
   if (card.type === 'video') return <VideoStudio card={card} />
   if (card.type === 'image') { // a picture Simon created
     return (
       <figure className="imgcard">
-        <a href={card.url} target="_blank" rel="noreferrer"><img src={card.url} alt={card.prompt} loading="lazy" /></a>
+        <ZoomImage className="imgcard-open" src={card.url} alt={card.prompt} lazy />
         <figcaption>
           <span className="grow">{card.service}</span>
           <a className="btn small" href={card.url} download><Icon name="arrowDown" size={14} /> {t('download')}</a>
