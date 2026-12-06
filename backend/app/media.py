@@ -131,3 +131,53 @@ def generate_image(prompt: str, shape: str = "square") -> tuple[bytes, str, str]
         except Exception as err:
             log_activity("image_fallback", f"OVHcloud image model not reachable ({type(err).__name__})")
     return None
+
+
+# ------------------------------------------------------------------ moving pictures (AI video clips)
+# A picture of a video scene is brought to life by LTX-Video (an open model by Lightricks) on its free Hugging
+# Face Space: no key, a 5 to 8 second clip in about 15 seconds. With HF_TOKEN (a free Hugging Face account) the
+# daily free GPU time is larger. When the Space is busy or out of free time the app keeps the moving picture.
+CLIP_SIZES = {"portrait": (480, 832), "landscape": (832, 480), "square": (640, 640)}  # width, height (multiples of 32)
+CLIP_NEGATIVE = "worst quality, inconsistent motion, blurry, jittery, distorted, deformed, text, watermark"
+
+
+def generate_clip(picture: bytes, mime: str, prompt: str, seconds: float, shape: str = "portrait",
+                  deadline: float = 50) -> tuple[bytes, str] | None:
+    """(MP4 bytes, service) for a picture brought to life, or None when no free video service delivered one."""
+    started = time.time()
+    w, h = CLIP_SIZES.get(shape, CLIP_SIZES["portrait"])
+    seconds = round(max(2.0, min(float(seconds), 8.0)), 1)
+    prompt = " ".join(f"{prompt}. Smooth cinematic camera motion, natural movement.".split())[:900]
+    headers = {"Authorization": f"Bearer {settings.hf_token}"} if settings.hf_token else {}
+    for space in [s.strip().rstrip("/") for s in settings.video_spaces.split(",") if s.strip()]:
+        base = (space if space.startswith("http") else f"https://{space}.hf.space") + "/gradio_api"
+        try:
+            with httpx.Client(timeout=20, follow_redirects=True, headers=headers) as c:
+                ext = mime.split("/")[-1].replace("jpeg", "jpg") or "png"
+                up = c.post(f"{base}/upload", files={"files": (f"scene.{ext}", picture, mime or "image/png")})
+                path = up.json()[0] if up.status_code == 200 else None
+                if not path:
+                    log_activity("video_fallback", f"{space}: upload answered {up.status_code}")
+                    continue
+                data = [prompt, CLIP_NEGATIVE, {"path": path, "meta": {"_type": "gradio.FileData"}}, None, h, w,
+                        "image-to-video", seconds, 9, random.randint(1, 2**31 - 1), False, 1, True]
+                start = c.post(f"{base}/call/image_to_video", json={"data": data})
+                event = start.json().get("event_id") if start.status_code == 200 else None
+                if not event:
+                    log_activity("video_fallback", f"{space}: start answered {start.status_code}")
+                    continue
+                left = deadline - (time.time() - started)
+                if left < 8:
+                    return None
+                text = c.get(f"{base}/call/image_to_video/{event}", timeout=left).text  # server-sent events
+                found = re.search(r'"url":\s*"([^"]+?\.mp4)"', text)
+                if not found:
+                    log_activity("video_fallback", f"{space}: no clip ({text.strip()[-160:]})")
+                    continue
+                clip = c.get(found.group(1), timeout=max(5, deadline - (time.time() - started)))
+                if clip.status_code == 200 and len(clip.content) > 10_000:
+                    return clip.content, "LTX-Video (Hugging Face)"
+                log_activity("video_fallback", f"{space}: download answered {clip.status_code}")
+        except Exception as err:
+            log_activity("video_fallback", f"{space} not reachable ({type(err).__name__})")
+    return None

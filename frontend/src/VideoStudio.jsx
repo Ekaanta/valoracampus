@@ -22,9 +22,11 @@ export default function VideoStudio({ card, compact = false }) {
   const make = () => setRuns((r) => r + 1)
 
   const n = card.scenes.length
-  const pct = !job ? 0 : job.state === 'pictures' ? (job.done / n) * 55 : job.state === 'voice' ? 58 : job.state === 'render' ? 60 + job.progress * 40 : 100
+  const pct = !job ? 0 : job.state === 'pictures' ? (job.done / n) * 35 : job.state === 'voice' ? 37
+    : job.state === 'motion' ? 38 + (job.done / n) * 32 : job.state === 'render' ? 70 + job.progress * 30 : 100
   const label = !job ? '' : job.state === 'pictures' ? t('videoPictures', { i: Math.min(job.done + 1, n), n })
-    : job.state === 'voice' ? t('videoVoice') : job.state === 'render' ? t('videoRender', { p: Math.round(job.progress * 100) }) : ''
+    : job.state === 'voice' ? t('videoVoice') : job.state === 'motion' ? t('videoMotion', { i: Math.min(job.done + 1, n), n })
+    : job.state === 'render' ? t('videoRender', { p: Math.round(job.progress * 100) }) : ''
   const file = `${(card.title || 'simon-video').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'simon-video'}`
   return (
     <div className={`videocard ${card.format || 'reel'}${compact ? ' compact' : ''}`}>

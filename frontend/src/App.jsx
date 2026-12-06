@@ -13,6 +13,8 @@ import Chart from './Chart.jsx'
 import Sphere from './Sphere.jsx'
 import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
+import Look from './Look.jsx'
+import Interpreter from './Interpreter.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -439,6 +441,12 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   // files attached to the next message: { key, id, name, kind, state: 'up' | 'ok' | 'bad', note }
   const [attached, setAttached] = useState([])
   const fileInput = useRef(null)
+  // Simon looks (camera or screen): while open, every question carries the current picture (Look.jsx)
+  const [looking, setLooking] = useState(false)
+  const lookingRef = useRef(false)
+  lookingRef.current = looking
+  const lookRef = useRef(null)
+  const [interp, setInterp] = useState(null) // the live interpreter: { source, target } (Interpreter.jsx)
   // the microphone of a running conversation can be muted (Simon still answers what you type)
   const [muted, setMutedState] = useState(false)
   const mutedRef = useRef(false)
@@ -532,6 +540,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const now = new Date().toISOString()
     setMessages((ms) => [...ms, ...(text ? [{ role: 'user', content: text, created_at: now, files }] : []),
       { role: 'assistant', content: '', cards: [], tools: [], created_at: now }])
+    if (text && lookingRef.current) { // Simon looks: the current camera or screen picture goes with the question
+      patchLast((m) => ({ ...m, status: t('lookReading') }))
+      const seen = await lookPicture()
+      if (seen) {
+        files = [...files, seen]
+        setMessages((ms) => ms.map((m, i) => (i === ms.length - 2 && m.role === 'user' ? { ...m, files: [...(m.files || []), seen] } : m)))
+      }
+      if (ctl.signal.aborted) return // the user cut in meanwhile
+    }
     let finished = false
     const finish = async () => {
       if (finished) return
@@ -566,6 +583,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           patchLast((m) => ({ ...m, status: null, content: m.content + ev.text }))
         }
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
+        else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
+        else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
         else if (['chart', 'link', 'image', 'video', 'approval'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
@@ -661,6 +680,37 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       } catch (x) { set({ state: 'bad', note: x.message }) }
     }
   }
+
+  // The picture Simon is looking at right now, uploaded and read by a vision model; null without one.
+  const lookPicture = async () => {
+    const file = await lookRef.current?.capture()
+    if (!file) return null
+    try {
+      const r = await uploadFile(file, currentLang())
+      return r.readable ? { id: r.id, name: file.name, kind: 'image', preview: URL.createObjectURL(file) } : null
+    } catch { return null }
+  }
+
+  // "Ask Simon" in the camera window: the question typed in the box, or "What do you see?"
+  const lookAsk = () => {
+    if (busyRef.current || attached.some((a) => a.state === 'up')) return
+    const ready = attached.filter((a) => a.state === 'ok')
+    const text = input.trim() || t('lookQuestion')
+    if (dictation.current) stopDictation()
+    setInput('')
+    setAttached([])
+    send(text, { spoken: mode === 'voice' || talkRef.current, files: ready.map((a) => ({ id: a.id, name: a.name, kind: a.kind, preview: a.preview })) })
+  }
+
+  const openInterpreter = (source, target) => {
+    if (talkRef.current) endTalk() // the interpreter has its own microphones
+    if (dictation.current) stopDictation()
+    stopSpeaking()
+    setInterp({ source, target })
+  }
+
+  // the quick actions on the start screen
+  const briefing = () => { setMode('voice'); send(t('briefingAsk'), { spoken: true }) }
 
   const dropLastExchange = (ms) => {
     let i = ms.length
@@ -1037,6 +1087,13 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       </div>
 
       <form className="composer" onSubmit={submit}>
+        {empty && !busy && ( /* the start screen: Simon's special abilities, one tap each */
+          <div className="quick" role="group" aria-label={t('quickActions')}>
+            <button type="button" className="quick-chip" onClick={briefing}><Icon name="sun" size={17} /> {t('briefing')}</button>
+            <button type="button" className={looking ? 'quick-chip on' : 'quick-chip'} onClick={() => setLooking(true)}><Icon name="camera" size={17} /> {t('lookShort')}</button>
+            <button type="button" className="quick-chip" onClick={() => openInterpreter()}><Icon name="globe" size={17} /> {t('interpreter')}</button>
+          </div>
+        )}
         <div className="composer-box">
           {attached.length > 0 && (
             <div className="attach-row">
@@ -1060,6 +1117,10 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
+            <button type="button" className={looking ? 'cbtn on' : 'cbtn'} onClick={() => setLooking((v) => !v)}
+                    aria-pressed={looking} aria-label={looking ? t('lookClose') : t('look')} title={looking ? t('lookClose') : t('look')}>
+              <Icon name="camera" size={22} />
+            </button>
             <VoiceChip voices={voices} onPreview={() => speakAgain(t('voiceSample'))} />
             <span className="grow" />
             {(voiceView || talk || muted) && ( /* Simon's listening: mute / unmute */
@@ -1086,6 +1147,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           </div>
         </div>
       </form>
+      {looking && <Look ref={lookRef} busy={busy} onAsk={lookAsk} onClose={() => setLooking(false)} />}
+      {interp && <Interpreter source={interp.source} target={interp.target} onClose={() => setInterp(null)} />}
     </div>
   )
 }

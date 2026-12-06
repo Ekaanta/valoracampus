@@ -412,12 +412,26 @@ def voices(user: User = Depends(current_user)):
             "default_speed": cfg["speed"]}
 
 
+# The live interpreter speaks more languages than German and English: a native standard voice each (edge-tts).
+LANGUAGES = {"de": "German", "en": "English", "bn": "Bengali", "fr": "French", "es": "Spanish", "it": "Italian",
+             "pt": "Portuguese", "nl": "Dutch", "pl": "Polish", "tr": "Turkish", "ru": "Russian", "uk": "Ukrainian",
+             "ar": "Arabic", "hi": "Hindi", "ur": "Urdu", "zh": "Chinese (Mandarin, simplified)", "ja": "Japanese"}
+OTHER_VOICES = {"bn": "bn-BD-PradeepNeural", "fr": "fr-FR-YvesNeural", "es": "es-ES-AlvaroNeural",
+                "it": "it-IT-DiegoNeural", "pt": "pt-BR-AntonioNeural", "nl": "nl-NL-MaartenNeural",
+                "pl": "pl-PL-MarekNeural", "tr": "tr-TR-AhmetNeural", "ru": "ru-RU-DmitryNeural",
+                "uk": "uk-UA-OstapNeural", "ar": "ar-SA-HamedNeural", "hi": "hi-IN-MadhurNeural",
+                "ur": "ur-PK-AsadNeural", "zh": "zh-CN-YunxiNeural", "ja": "ja-JP-KeitaNeural"}
+
+
 @app.post("/api/tts")
 async def tts(body: TTSIn, user: User = Depends(current_user)):
     """German and English: Fish Audio (free model), streamed as raw PCM so playback starts at once.
-    Whenever Fish is not usable: the standard voice (edge-tts) as one MP3."""
+    Whenever Fish is not usable: the standard voice (edge-tts) as one MP3. Other languages (the interpreter):
+    their native standard voice."""
+    if not body.voice and body.lang in OTHER_VOICES:
+        body.voice = OTHER_VOICES[body.lang]
     lang = settings.lang(body.lang)
-    text = fish.pronounce(body.text[:4000], lang)
+    text = body.text[:4000] if body.voice else fish.pronounce(body.text[:4000], lang)
     cfg = store.get_settings()  # the administrator's defaults when the device has not chosen
     choice = fish.pick(lang, body.voice_key or cfg[f"voice_{lang}"])
     speed = fish.speed_of(body.speed or cfg["speed"])
@@ -487,6 +501,36 @@ async def video_picture(body: SceneIn, user: User = Depends(current_user)):
     return {"url": f"/api/media/{key}", "service": service}
 
 
+class ClipIn(BaseModel):
+    picture: str = Field(..., max_length=300)  # the scene's picture: /api/media/<key> from /api/video/picture
+    prompt: str = Field(..., min_length=3, max_length=900)
+    seconds: float = 5
+    shape: str = "portrait"
+
+
+@app.post("/api/video/clip")
+async def video_clip(body: ClipIn, user: User = Depends(current_user)):
+    """Brings a scene's picture to life: a short AI video clip (free LTX-Video, see media.generate_clip).
+    503 when no free video service delivered one in time; the app then keeps the moving picture."""
+    key = body.picture.rstrip("/").split("/")[-1]
+    with SessionLocal() as s:
+        pic = s.scalars(select(Picture).where(Picture.key == key, Picture.user_id == user.id)).first()
+        if not pic or not pic.mime.startswith("image/"):
+            raise HTTPException(404, "Picture not found")
+        data, mime = pic.data, pic.mime
+    shape = body.shape if body.shape in media.CLIP_SIZES else "portrait"
+    made = await asyncio.to_thread(media.generate_clip, data, mime, body.prompt, body.seconds, shape)
+    if not made:
+        raise HTTPException(503, "No free video service is available right now")
+    clip, service = made
+    new_key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=new_key, user_id=user.id, prompt=body.prompt[:2000], mime="video/mp4", data=clip))
+        s.commit()
+    log_activity("video_clip", f"Video clip created ({service})", user_id=user.id)
+    return {"url": f"/api/media/{new_key}", "service": service}
+
+
 @app.get("/api/media/{key}")
 def media_file(key: str):
     """A picture Simon created (public by its unguessable key, so it also works in <img> and downloads)."""
@@ -507,10 +551,41 @@ async def stt(file: UploadFile = File(...), language: str | None = Form(None), u
     if not client:
         raise HTTPException(503, "Speech-to-text needs FreeLLMAPI or a Groq key")
     data = await file.read()
+    # German and English as before; the interpreter also sends its other languages
+    lang = language if language in LANGUAGES else settings.lang(language)
     result = await asyncio.to_thread(client.audio.transcriptions.create, model=settings.stt_model,
-                                     file=(file.filename or "audio.webm", data),
-                                     language=settings.lang(language))
+                                     file=(file.filename or "audio.webm", data), language=lang)
     return {"text": result.text}
+
+
+class TranslateIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    source: str
+    target: str
+
+
+@app.post("/api/translate")
+async def translate(body: TranslateIn, user: User = Depends(current_user)):
+    """The live interpreter: one spoken sentence from one language into the other (free AI models)."""
+    if body.source not in LANGUAGES or body.target not in LANGUAGES:
+        raise HTTPException(400, "Language not supported")
+    messages = [
+        {"role": "system", "content": (
+            f"You are a professional live interpreter. Translate what the user says from {LANGUAGES[body.source]} "
+            f"into {LANGUAGES[body.target]}. It is spoken language: keep the meaning, tone and politeness, use "
+            f"natural everyday {LANGUAGES[body.target]}, and fix obvious speech-recognition errors. Reply with the "
+            "translation only: no quotes, no notes, no explanation. Never answer the content yourself.")},
+        {"role": "user", "content": body.text},
+    ]
+    try:
+        resp, provider = await asyncio.to_thread(router.complete, messages, light=True, max_tokens=1200)
+    except Exception:
+        raise HTTPException(503, "No free AI model is available right now. Please try again in a moment.")
+    text = (resp.choices[0].message.content or "").strip() if resp.choices else ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip().strip('"„“').strip()
+    if not text:
+        raise HTTPException(503, "The translation came back empty. Please try again.")
+    return {"text": text, "provider": provider.name}
 
 
 # ------------------------------------------------------------------ administration
