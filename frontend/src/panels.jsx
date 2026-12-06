@@ -155,7 +155,7 @@ export function HistoryPanel({ onBack, convs, convId, onOpen, onNew, onChanged }
   return (
     <div className="view">
       <ViewHead title={t('histTitle')} code={t('histCode')} onBack={onBack}>{t('histSub')}</ViewHead>
-      <button className="btn primary wide" onClick={onNew}><Icon name="plus" size={18} /> {t('newSession')}</button>
+      <button className="btn primary wide" onClick={onNew}><Icon name="chatPlus" size={18} /> {t('newSession')}</button>
       <Sessions convs={convs} convId={convId} onOpen={onOpen} onDelete={remove} />
     </div>
   )

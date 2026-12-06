@@ -373,7 +373,7 @@ function Shell() {
             <Brain memories={memories} onPick={() => setView('memory')} />
           </Panel>
           <Panel title={t('sessions')} meta={convs.length} onOpen={() => setView('history')} className="grow-panel">
-            <button className="btn-new" onClick={() => open(null)}><Icon name="plus" size={16} /> {t('newSession')}</button>
+            <button className="btn-new" onClick={() => open(null)}><Icon name="chatPlus" size={16} /> {t('newSession')}</button>
             <div className="hud-scroll"><Sessions convs={convs} convId={view === 'core' ? convId : null} onOpen={open} /></div>
           </Panel>
           <Panel title={t('liveFeed')} onOpen={() => setView('activity')} className="grow-panel">
