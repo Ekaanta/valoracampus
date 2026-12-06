@@ -136,6 +136,9 @@ class Reminder(Base):
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled|fired|done|cancelled
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # routines: a repeating reminder (daily | weekdays | weekly) and/or a request Simon carries out when it is due
+    repeats: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    task: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 OWNED = ("conversations", "memories", "activity_log", "pending_actions", "reminders")
@@ -154,6 +157,10 @@ def _migrate() -> None:
         for column, kind in (("summary", "TEXT"), ("summary_upto", "INTEGER")):
             if column not in have:
                 conn.execute(text(f"ALTER TABLE conversations ADD COLUMN {column} {kind}"))
+        have = {c["name"] for c in existing.get_columns("reminders")}
+        for column, kind in (("repeats", "VARCHAR(20)"), ("task", "TEXT")):
+            if column not in have:
+                conn.execute(text(f"ALTER TABLE reminders ADD COLUMN {column} {kind}"))
         for table in OWNED:
             if "user_id" not in {c["name"] for c in existing.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER"))

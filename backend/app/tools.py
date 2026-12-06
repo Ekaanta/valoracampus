@@ -11,7 +11,7 @@ import ipaddress
 import re
 import socket
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from urllib.parse import quote_plus, urlparse
 from zoneinfo import ZoneInfo
@@ -523,7 +523,6 @@ def _start_interpreter(args: dict, ctx: ToolContext) -> dict:
        "news_topic": {"type": "string", "description": "optional topic for the headlines"}})
 def _morning_briefing(args: dict, ctx: ToolContext) -> dict:
     from concurrent.futures import ThreadPoolExecutor
-    from datetime import timedelta
     tz = ZoneInfo(store.get_settings()["timezone"])
     now = datetime.now(tz)
 
@@ -567,27 +566,184 @@ def _parse_local(when: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-@tool("create_reminder", "Schedule a reminder / appointment notification.",
-      {"text": {"type": "string"},
-       "due": {"type": "string", "description": "local date-time ISO format, e.g. 2026-11-22T14:30"}},
+REPEATS = ("daily", "weekdays", "weekly")
+
+
+def next_occurrence(due: datetime, repeats: str, after: datetime) -> datetime:
+    """The next time a repeating reminder is due after `after` (same local time of day)."""
+    tz = ZoneInfo(store.get_settings()["timezone"])
+    if due.tzinfo is None:  # stored as UTC; some databases hand it back without the zone
+        due = due.replace(tzinfo=timezone.utc)
+    if after.tzinfo is None:
+        after = after.replace(tzinfo=timezone.utc)
+    local = due.astimezone(tz)
+    step = timedelta(days=7 if repeats == "weekly" else 1)
+    while local.astimezone(timezone.utc) <= after or (repeats == "weekdays" and local.weekday() >= 5):
+        local = (local.replace(tzinfo=None) + step).replace(tzinfo=tz)  # keeps the local time across DST
+    return local.astimezone(timezone.utc)
+
+
+@tool("create_reminder",
+      "Schedule a reminder / appointment notification, or a repeating routine. A routine repeats (daily, weekdays "
+      "or weekly) and can carry a task: a request you carry out yourself when it is due, e.g. repeat=weekdays, "
+      "task='Give me my morning briefing' at 07:30. Routines run while the app is open on one of the user's devices.",
+      {"text": {"type": "string", "description": "what the reminder says"},
+       "due": {"type": "string", "description": "local date-time ISO format, e.g. 2026-11-22T14:30 (first time)"},
+       "repeat": {"type": "string", "enum": list(REPEATS), "description": "empty = once"},
+       "task": {"type": "string", "description": "optional request for you to carry out when it is due"}},
       ["text", "due"])
 def _create_reminder(args: dict, ctx: ToolContext) -> dict:
     due = _parse_local(args["due"])
+    repeats = args.get("repeat") if args.get("repeat") in REPEATS else None
+    if repeats:
+        due = next_occurrence(due, repeats, utcnow() - timedelta(seconds=60))
+    task = str(args.get("task") or "").strip()[:500] or None
     with SessionLocal() as s:
-        r = Reminder(text=args["text"], due_at=due, user_id=ctx.user_id)
+        r = Reminder(text=args["text"], due_at=due, user_id=ctx.user_id, repeats=repeats, task=task)
         s.add(r)
         s.commit()
     tz = ZoneInfo(store.get_settings()["timezone"])
-    return {"scheduled": True, "id": r.id, "due_local": due.astimezone(tz).isoformat()}
+    return {"scheduled": True, "id": r.id, "due_local": due.astimezone(tz).isoformat(), "repeat": repeats, "task": task}
 
 
-@tool("list_reminders", "List upcoming reminders and appointments.", {})
+@tool("list_reminders", "List upcoming reminders, appointments and routines.", {})
 def _list_reminders(args: dict, ctx: ToolContext) -> dict:
     tz = ZoneInfo(store.get_settings()["timezone"])
     with SessionLocal() as s:
         rows = s.scalars(select(Reminder).where(Reminder.status == "scheduled", Reminder.user_id == ctx.user_id)
                          .order_by(Reminder.due_at)).all()
-    return {"reminders": [{"id": r.id, "text": r.text, "due_local": r.due_at.astimezone(tz).isoformat()} for r in rows]}
+    return {"reminders": [{"id": r.id, "text": r.text, "due_local": r.due_at.astimezone(tz).isoformat(),
+                           **({"repeat": r.repeats} if r.repeats else {}), **({"task": r.task} if r.task else {})}
+                          for r in rows]}
+
+
+# --------------------------------------------------------------------- e-mail and calendar (free: links, no account)
+@tool("draft_email",
+      "Write an e-mail for the user and show it as a draft card. The user sends it with one tap from their own mail "
+      "app (Gmail, Outlook or the device's mail app); you cannot send or read e-mails yourself.",
+      {"to": {"type": "string", "description": "recipient address(es), comma separated; may be empty"},
+       "subject": {"type": "string"}, "body": {"type": "string", "description": "the full text, with greeting and closing"}},
+      ["subject", "body"])
+def _draft_email(args: dict, ctx: ToolContext) -> dict:
+    to = ", ".join(a.strip() for a in str(args.get("to") or "").replace(";", ",").split(",") if "@" in a)[:500]
+    ctx.ui.append({"type": "email", "to": to, "subject": str(args.get("subject", ""))[:300],
+                   "body": str(args.get("body", ""))[:6000]})
+    return {"shown_to_user": True, "note": "The draft is visible with buttons to send it from the user's mail app. "
+                                           "Do not repeat the whole text; one short sentence is enough."}
+
+
+@tool("create_event",
+      "Create a calendar appointment: shows it with buttons to add it to Google Calendar, Outlook or the phone's "
+      "calendar (.ics), and sets a reminder in Simon before it starts.",
+      {"title": {"type": "string"},
+       "start": {"type": "string", "description": "local date-time ISO, e.g. 2026-12-24T18:00"},
+       "end": {"type": "string", "description": "local date-time ISO; empty = one hour"},
+       "location": {"type": "string"}, "details": {"type": "string"},
+       "remind_minutes": {"type": "integer", "description": "reminder this many minutes before; default 15, 0 = none"}},
+      ["title", "start"])
+def _create_event(args: dict, ctx: ToolContext) -> dict:
+    start = _parse_local(args["start"])
+    end = _parse_local(args["end"]) if args.get("end") else start + timedelta(hours=1)
+    if end <= start:
+        end = start + timedelta(hours=1)
+    title = str(args["title"])[:200]
+    minutes = args.get("remind_minutes")
+    minutes = 15 if minutes is None else max(0, min(int(minutes), 7 * 24 * 60))
+    reminder_id = None
+    if minutes and start - timedelta(minutes=minutes) > utcnow():
+        with SessionLocal() as s:
+            r = Reminder(text=title, due_at=start - timedelta(minutes=minutes), user_id=ctx.user_id)
+            s.add(r)
+            s.commit()
+            reminder_id = r.id
+    tz = ZoneInfo(store.get_settings()["timezone"])
+    ctx.ui.append({"type": "event", "title": title, "start": start.isoformat(), "end": end.isoformat(),
+                   "location": str(args.get("location") or "")[:300], "details": str(args.get("details") or "")[:2000],
+                   "timezone": str(tz)})
+    return {"shown_to_user": True, "start_local": start.astimezone(tz).isoformat(), "end_local": end.astimezone(tz).isoformat(),
+            "simon_reminder": f"{minutes} min before" if reminder_id else None,
+            "note": "The appointment card with the calendar buttons is visible. Confirm it in one short sentence."}
+
+
+# --------------------------------------------------------------------- smart home (Home Assistant)
+HA_DOMAINS = ("light", "switch", "fan", "climate", "cover", "media_player", "scene", "script", "vacuum", "sensor",
+              "binary_sensor")
+HA_BLOCKED = ("lock", "alarm_control_panel")  # doors and alarms: only in the Home Assistant app itself
+
+
+def _ha(method: str, path: str, body: dict | None = None):
+    if not (settings.ha_url and settings.ha_token):
+        raise RuntimeError("Smart home is not connected. The administrator adds HA_URL and HA_TOKEN "
+                           "(Home Assistant: Profile, Long-lived access token) in the environment variables.")
+    r = HTTP.request(method, settings.ha_url.rstrip("/") + "/api/" + path, json=body, timeout=10,
+                     headers={"Authorization": f"Bearer {settings.ha_token}"})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Home Assistant answered {r.status_code}: {r.text[:200]}")
+    return r.json() if r.content else {}
+
+
+@tool("smart_home_devices",
+      "List the user's smart home devices (Home Assistant) with their current state: lights, switches, heating, "
+      "blinds, media players, sensors (temperature ...). Use it before controlling a device to find its entity_id.",
+      {"search": {"type": "string", "description": "optional word to filter by, e.g. kitchen or temperature"}})
+def _smart_home_devices(args: dict, ctx: ToolContext) -> dict:
+    try:
+        states = _ha("GET", "states")
+    except RuntimeError as err:
+        return {"error": str(err)}
+    word = str(args.get("search") or "").lower()
+    out = []
+    for st in states:
+        domain = st["entity_id"].split(".")[0]
+        name = st.get("attributes", {}).get("friendly_name") or st["entity_id"]
+        if domain not in HA_DOMAINS or (word and word not in f"{st['entity_id']} {name}".lower()):
+            continue
+        attrs = st.get("attributes", {})
+        item = {"entity_id": st["entity_id"], "name": name, "state": st["state"]}
+        for key in ("unit_of_measurement", "brightness", "current_temperature", "temperature", "current_position"):
+            if attrs.get(key) is not None:
+                item[key] = attrs[key]
+        out.append(item)
+    return {"devices": out[:80], "more": max(0, len(out) - 80)}
+
+
+@tool("smart_home_control",
+      "Control a smart home device (Home Assistant): switch lights, plugs and fans on/off, dim lights, set the "
+      "heating temperature, open/close blinds, run a scene or script, play/pause media. Not for door locks or alarms.",
+      {"entity_id": {"type": "string", "description": "from smart_home_devices, e.g. light.kitchen"},
+       "action": {"type": "string", "enum": ["turn_on", "turn_off", "toggle", "set_temperature", "open", "close",
+                                              "play", "pause"]},
+       "brightness_pct": {"type": "integer", "description": "lights: 1-100"},
+       "temperature": {"type": "number", "description": "climate: target temperature"}},
+      ["entity_id", "action"])
+def _smart_home_control(args: dict, ctx: ToolContext) -> dict:
+    entity = str(args["entity_id"]).strip()
+    domain = entity.split(".")[0]
+    if domain in HA_BLOCKED:
+        return {"error": "For safety, door locks and alarm systems are only controlled in the Home Assistant app."}
+    if domain not in HA_DOMAINS:
+        return {"error": f"Unknown device type '{domain}'"}
+    action = args["action"]
+    service_domain, service, data = domain, action, {"entity_id": entity}
+    if action == "set_temperature":
+        service_domain, data["temperature"] = "climate", args.get("temperature")
+    elif action in ("open", "close"):
+        service_domain, service = "cover", f"{action}_cover"
+    elif action in ("play", "pause"):
+        service_domain, service = "media_player", f"media_{action}"
+    elif domain in ("sensor", "binary_sensor"):
+        return {"error": "Sensors can only be read, not switched."}
+    elif domain in ("scene", "script"):
+        service = "turn_on"
+    if action == "turn_on" and domain == "light" and args.get("brightness_pct"):
+        data["brightness_pct"] = max(1, min(int(args["brightness_pct"]), 100))
+    try:
+        _ha("POST", f"services/{service_domain}/{service}", data)
+        state = _ha("GET", f"states/{entity}")
+    except RuntimeError as err:
+        return {"error": str(err)}
+    log_activity("smart_home", f"{entity}: {service}", user_id=ctx.user_id)
+    return {"done": True, "entity_id": entity, "state_now": state.get("state")}
 
 
 @tool("cancel_reminder", "Cancel a scheduled reminder.", {"id": {"type": "integer"}}, ["id"])

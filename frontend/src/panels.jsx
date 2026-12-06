@@ -102,6 +102,74 @@ export function MemoryPanel({ onBack, onChanged }) {
   )
 }
 
+const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
+
+/** My files: everything Simon made (pictures, video clips) and every file the user attached; download or delete. */
+export function FilesPanel({ onBack }) {
+  const [data, setData] = useState(null)
+  const [tab, setTab] = useState('media')
+  const [q, setQ] = useState('')
+  const load = () => api('/library').then(setData).catch(() => setData({ media: [], files: [] }))
+  useEffect(() => { load() }, [])
+  const remove = async (path) => {
+    if (!confirm(t('fileDelete'))) return
+    await api(path, { method: 'DELETE' }).catch(() => {})
+    load()
+  }
+  const when = (d) => new Date(d).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const word = q.trim().toLowerCase()
+  const media = (data?.media || []).filter((m) => !word || m.prompt.toLowerCase().includes(word))
+  const files = (data?.files || []).filter((f) => !word || `${f.name} ${f.preview}`.toLowerCase().includes(word))
+  return (
+    <div className="view">
+      <ViewHead title={t('filesTitle')} code={t('filesCode')} onBack={onBack}>{t('filesSub')}</ViewHead>
+      <div className="files-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'media'} className={tab === 'media' ? 'on' : ''} onClick={() => setTab('media')}>
+          <Icon name="image" size={16} /> {t('filesMedia')} <small>{data?.media.length ?? '…'}</small>
+        </button>
+        <button role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
+          <Icon name="file" size={16} /> {t('filesUploaded')} <small>{data?.files.length ?? '…'}</small>
+        </button>
+      </div>
+      <div className="field-search">
+        <Icon name="search" size={18} />
+        <input placeholder={t('filesSearch')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('filesSearch')} />
+      </div>
+      {!data ? <p className="empty">{t('loading')}</p> : tab === 'media' ? (
+        <div className="media-grid">
+          {media.map((m) => (
+            <figure key={m.key} className="media-item">
+              {m.mime.startsWith('video/')
+                ? <video src={m.url} controls playsInline preload="metadata" />
+                : <a href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.prompt} loading="lazy" /></a>}
+              <figcaption>
+                <span className="grow" title={m.prompt}>{m.prompt || '—'}<small>{when(m.created_at)} · {fmtSize(m.size)}</small></span>
+                <a className="icon-btn" href={m.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={18} /></a>
+                <button className="icon-btn danger" onClick={() => remove(`/library/media/${m.key}`)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={18} /></button>
+              </figcaption>
+            </figure>
+          ))}
+          {!media.length && <p className="empty">{word ? t('noMatch') : t('filesNoMedia')}</p>}
+        </div>
+      ) : (
+        <ul className="rows">
+          {files.map((f) => (
+            <li key={f.id} className="row">
+              <span className="tag"><Icon name={f.kind === 'image' ? 'image' : 'file'} size={14} /> {f.kind}</span>
+              <span className="row-text"><b>{f.name}</b><small className="file-preview">{f.preview}</small></span>
+              <span className="row-meta">{when(f.created_at)} · {fmtSize(f.size)}</span>
+              <span className="row-actions">
+                <button className="icon-btn danger" onClick={() => remove(`/library/files/${f.id}`)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={18} /></button>
+              </span>
+            </li>
+          ))}
+          {!files.length && <li className="empty">{word ? t('noMatch') : t('filesNoFiles')}</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export function ActivityPanel({ onBack }) {
   const [items, setItems] = useState([])
   useEffect(() => {
@@ -164,7 +232,7 @@ export function HistoryPanel({ onBack, convs, convId, onOpen, onNew, onChanged }
 /* ------------------------------------------------------------------ account (every user) */
 const roleName = (role) => (role === 'admin' ? t('role_admin') : t('role_user'))
 
-export function AccountPanel({ me, onBack, onAdmin }) {
+export function AccountPanel({ me, onBack, onAdmin, onFiles }) {
   const [form, setForm] = useState({ current: '', next: '', again: '' })
   const [msg, setMsg] = useState(null)
   const save = async (e) => {
@@ -189,6 +257,9 @@ export function AccountPanel({ me, onBack, onAdmin }) {
           <div><dt>{t('username')}</dt><dd>{me?.username}</dd></div>
           <div><dt>{t('roleLabel')}</dt><dd>{roleName(me?.role)}</dd></div>
         </dl>
+      </Panel>
+      <Panel title={t('filesTitle')}>
+        <button className="btn" onClick={onFiles}><Icon name="file" size={16} /> {t('filesOpen')}</button>
       </Panel>
       <Panel title={t('appearance')}>
         <div className="seg-row">
