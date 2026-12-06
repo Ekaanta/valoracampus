@@ -5,7 +5,7 @@ import {
   MIC, createSpeaker, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
   voicePrefs,
 } from './voice.js'
-import { AccountPanel, ActivityPanel, AdminPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
+import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
 import { Brain, Feed, Panel, ProviderList, Sessions, Telemetry } from './hud.jsx'
 import { currentLang, locale, plural, speechLang, t, useLang } from './i18n.js'
 import { useTheme } from './theme.js'
@@ -188,6 +188,7 @@ function Shell() {
   const [convs, setConvs] = useState([])
   const [convId, setConvId] = useState(null)
   const [alerts, setAlerts] = useState([])
+  const [task, setTask] = useState(null) // a routine's task for Simon to carry out: { text, at }
   const [setup, setSetup] = useState([]) // server setup problems (missing database / AI key)
   const [stats, setStats] = useState(null)
   const [providers, setProviders] = useState([])
@@ -237,14 +238,21 @@ function Shell() {
     const poll = async () => {
       try {
         const due = await api('/notifications')
-        const fresh = due.filter((r) => !seen.current.has(r.id))
-        fresh.forEach((r) => seen.current.add(r.id))
+        const key = (r) => `${r.id}@${r.due_at}` // a routine comes again with the same id at its next time
+        const fresh = due.filter((r) => !seen.current.has(key(r)))
+        fresh.forEach((r) => seen.current.add(key(r)))
         if (!fresh.length) return
-        setAlerts((a) => [...a, ...fresh])
+        setAlerts((a) => [...a.filter((x) => !fresh.some((r) => r.id === x.id)), ...fresh])
+        const tasks = fresh.filter((r) => r.task)
+        if (tasks.length) { // a routine with a task: Simon carries it out (spoken) in the chat
+          setView('core')
+          setTask({ text: tasks.map((r) => r.task).join('\n'), at: Date.now() })
+          if (tasks.length === fresh.length) return // Simon answers it aloud; no extra reminder sentence
+        }
         fresh.forEach((r) => {
           if ('Notification' in window && Notification.permission === 'granted') new Notification('Simon', { body: r.text })
         })
-        speak(t('reminder', { text: fresh.map((r) => r.text).join('. ') }), speechLang())
+        speak(t('reminder', { text: fresh.filter((r) => !r.task).map((r) => r.text).join('. ') }), speechLang())
       } catch { /* offline */ }
     }
     poll()
@@ -314,7 +322,7 @@ function Shell() {
               </button>
             ))}
             <p className="drawer-title">{t('menu')}</p>
-            {[...TABS, ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
+            {[...TABS, ['files', 'filesTitle', 'file'], ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
               <button key={k} className={view === k ? 'drawer-item on' : 'drawer-item'} onClick={() => { setView(k); setDrawer(false) }}>
                 <Icon name={icon} size={22} /><span>{t(label)}</span>
               </button>
@@ -355,12 +363,14 @@ function Shell() {
           </div>
           {view === 'core' && (
             <ChatView convId={convId} setConvId={setConvId} onChanged={refreshAll} orb={orb} setOrb={setOrb} onNew={() => open(null)}
+                      task={task} onTaskTaken={() => setTask(null)}
                       voices={voices} me={me} menuFolded={!menuOpen} />
           )}
           {view === 'memory' && <MemoryPanel onBack={back} onChanged={refreshDeck} />}
           {view === 'activity' && <ActivityPanel onBack={back} />}
           {view === 'systems' && <SystemsPanel onBack={back} providers={providers} stats={stats} />}
-          {view === 'account' && <AccountPanel me={me} onBack={back} onAdmin={() => setView('admin')} />}
+          {view === 'account' && <AccountPanel me={me} onBack={back} onAdmin={() => setView('admin')} onFiles={() => setView('files')} />}
+          {view === 'files' && <FilesPanel onBack={back} />}
           {view === 'admin' && me?.role === 'admin' && (
             <AdminPanel me={me} onBack={back} onSettingsChanged={() => api('/voices').then(setVoices).catch(() => {})} />
           )}
@@ -427,7 +437,7 @@ function greeting() {
 const timeOf = (m) => new Date(m.created_at || m.at || Date.now()).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 const toolLabel = (name) => (t(`t_${name}`) === `t_${name}` ? name : t(`t_${name}`))
 
-function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, menuFolded }) {
+function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, menuFolded, task, onTaskTaken }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -585,7 +595,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
-        else if (['chart', 'link', 'image', 'video', 'approval'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
@@ -709,6 +719,20 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     setInterp({ source, target })
   }
 
+  // A routine is due (e.g. the morning briefing at 7:30): Simon carries out its task, spoken, once he is free.
+  useEffect(() => {
+    if (!task) return undefined
+    const run = () => {
+      if (busyRef.current || talkState.current.speakingSince) return false
+      onTaskTaken()
+      setMode('voice')
+      send(task.text, { spoken: true })
+      return true
+    }
+    if (run()) return undefined
+    const timer = setInterval(() => { if (run()) clearInterval(timer) }, 1500)
+    return () => clearInterval(timer)
+  }, [task]) // eslint-disable-line react-hooks/exhaustive-deps
   // the quick actions on the start screen
   const briefing = () => { setMode('voice'); send(t('briefingAsk'), { spoken: true }) }
 
@@ -1334,8 +1358,106 @@ function ZoomImage({ src, alt, className, lazy = false }) {
   )
 }
 
+/** Copies text; true when it worked. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true } catch { return false }
+}
+
+function CopyButton({ text, className = 'btn small' }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button type="button" className={className} onClick={async () => { if (await copyText(text)) { setDone(true); setTimeout(() => setDone(false), 1600) } }}>
+      <Icon name={done ? 'check' : 'file'} size={14} /> {done ? t('copied') : t('copy')}
+    </button>
+  )
+}
+
+/** An e-mail Simon drafted: can be edited here, then sent from the user's own mail app (nothing is sent by Simon). */
+function EmailCard({ card }) {
+  const [mail, setMail] = useState({ to: card.to || '', subject: card.subject || '', body: card.body || '' })
+  const set = (k) => (e) => setMail((m) => ({ ...m, [k]: e.target.value }))
+  const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
+  const mailto = `mailto:${mail.to.split(',').map((a) => encodeURIComponent(a.trim()).replace(/%40/g, '@')).join(',')}?${q({ subject: mail.subject, body: mail.body })}`
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&${q({ to: mail.to, su: mail.subject, body: mail.body })}`
+  const outlook = `https://outlook.live.com/mail/0/deeplink/compose?${q({ to: mail.to, subject: mail.subject, body: mail.body })}`
+  return (
+    <div className="toolcard emailcard">
+      <header><Icon name="mail" size={18} /><b>{t('emailDraft')}</b></header>
+      <label><span>{t('emailTo')}</span><input value={mail.to} onChange={set('to')} placeholder="name@example.com" /></label>
+      <label><span>{t('emailSubject')}</span><input value={mail.subject} onChange={set('subject')} /></label>
+      <textarea value={mail.body} onChange={set('body')} rows={Math.min(14, Math.max(5, mail.body.split('\n').length + 1))} aria-label={t('emailBody')} />
+      <div className="toolcard-actions">
+        <a className="btn primary small" href={mailto}><Icon name="mail" size={14} /> {t('emailSend')}</a>
+        <a className="btn small" href={gmail} target="_blank" rel="noreferrer">Gmail</a>
+        <a className="btn small" href={outlook} target="_blank" rel="noreferrer">Outlook</a>
+        <CopyButton text={`${mail.subject}\n\n${mail.body}`} />
+      </div>
+    </div>
+  )
+}
+
+/** An appointment: add it to Google Calendar, Outlook or the phone's calendar (.ics file). */
+function EventCard({ card }) {
+  const start = new Date(card.start)
+  const end = new Date(card.end)
+  const utc = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const q = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
+  const google = `https://calendar.google.com/calendar/render?${q({ action: 'TEMPLATE', text: card.title, dates: `${utc(start)}/${utc(end)}`, details: card.details, location: card.location })}`
+  const outlook = `https://outlook.live.com/calendar/0/deeplink/compose?${q({ path: '/calendar/action/compose', rru: 'addevent', subject: card.title, startdt: start.toISOString(), enddt: end.toISOString(), location: card.location, body: card.details })}`
+  const ics = () => {
+    const esc = (s) => (s || '').replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
+    const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SIMON//EN', 'BEGIN:VEVENT', `UID:${utc(start)}-${Math.random().toString(36).slice(2)}@simon`,
+      `DTSTAMP:${utc(new Date())}`, `DTSTART:${utc(start)}`, `DTEND:${utc(end)}`, `SUMMARY:${esc(card.title)}`,
+      ...(card.location ? [`LOCATION:${esc(card.location)}`] : []), ...(card.details ? [`DESCRIPTION:${esc(card.details)}`] : []),
+      'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', `DESCRIPTION:${esc(card.title)}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }))
+    a.download = `${card.title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40) || 'event'}.ics`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
+  const zone = (() => { try { return Intl.DateTimeFormat(undefined, { timeZone: card.timezone }) && card.timezone } catch { return undefined } })()
+  const day = start.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: zone })
+  const time = (d) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: zone })
+  return (
+    <div className="toolcard eventcard">
+      <div className="event-date"><b>{start.toLocaleDateString(locale(), { day: 'numeric', timeZone: zone })}</b><small>{start.toLocaleDateString(locale(), { month: 'short', timeZone: zone })}</small></div>
+      <div className="grow">
+        <b className="event-title">{card.title}</b>
+        <p>{day} · {time(start)}–{time(end)}</p>
+        {card.location && <p className="event-place"><Icon name="pin" size={14} /> {card.location}</p>}
+        <div className="toolcard-actions">
+          <a className="btn primary small" href={google} target="_blank" rel="noreferrer">Google</a>
+          <a className="btn small" href={outlook} target="_blank" rel="noreferrer">Outlook</a>
+          <button type="button" className="btn small" onClick={ics}><Icon name="arrowDown" size={14} /> {t('eventIcs')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** A code block in Simon's answer: language, copy button, and a live preview for HTML (sandboxed). */
+function CodeBlock({ lang, code }) {
+  const [preview, setPreview] = useState(false)
+  const html = /^(html|svg|xml)$/i.test(lang) || (!lang && /^\s*<(!doctype|html|svg|div|body)/i.test(code))
+  return (
+    <div className="codeblock">
+      <header>
+        <span>{lang || t('code')}</span>
+        <span className="grow" />
+        {html && <button type="button" className="btn small" onClick={() => setPreview((p) => !p)}><Icon name={preview ? 'x' : 'play'} size={14} /> {preview ? t('codeHide') : t('codePreview')}</button>}
+        <CopyButton text={code} />
+      </header>
+      {preview && <iframe className="code-preview" title={t('codePreview')} sandbox="allow-scripts" srcDoc={code} />}
+      <pre><code>{code}</code></pre>
+    </div>
+  )
+}
+
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
+  if (card.type === 'email') return <EmailCard card={card} />
+  if (card.type === 'event') return <EventCard card={card} />
   if (card.type === 'video') return <VideoStudio card={card} />
   if (card.type === 'image') { // a picture Simon created
     return (
@@ -1387,7 +1509,8 @@ const cellsOf = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split(
 const isSeparator = (row) => cellsOf(row).every((c) => /^:?-{2,}:?$/.test(c))
 
 function inline(line) {
-  return line.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|https?:\/\/\S+)/g).map((part, k) => {
+  return line.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|https?:\/\/\S+)/g).map((part, k) => {
+    if (/^`[^`]+`$/.test(part)) return <code key={k} className="inline-code">{part.slice(1, -1)}</code>
     if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={k}>{part.slice(2, -2)}</strong>
     if (/^\*[^*\s][^*]*\*$/.test(part)) return <em key={k}>{part.slice(1, -1)}</em>
     if (/^https?:\/\//.test(part)) return <a key={k} href={part} target="_blank" rel="noreferrer">{part.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48)}</a>
@@ -1420,6 +1543,16 @@ function renderText(text) {
   }
   for (let i = 0; i < lines.length;) {
     const line = lines[i]
+    const fence = line.match(/^\s*```\s*([\w+#.-]*)/)
+    if (fence) { // a code block (still open while the answer is being written)
+      flush()
+      const code = []
+      i++
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++])
+      i++
+      out.push(<CodeBlock key={out.length} lang={fence[1]} code={code.join('\n')} />)
+      continue
+    }
     if (!line.trim() || isRule(line)) { flush(); i++; continue }
     if (/^\s*#{1,6}\s+/.test(line)) {
       flush()

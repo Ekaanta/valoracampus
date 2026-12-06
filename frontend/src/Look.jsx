@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { createPortal } from 'react-dom'
 import { t } from './i18n.js'
 import Icon from './icons.jsx'
+import { clearCanvas, detectInto, loadDetector } from './detect.js'
 
 /**
  * Simon looks: the camera (back or front) or the shared screen, in a small live window. While it is open,
@@ -14,6 +15,9 @@ const Look = forwardRef(function Look({ onAsk, onClose, busy }, ref) {
   const [facing, setFacing] = useState('environment') // the back camera first: "what is this?"
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
+  const overlay = useRef(null)
+  const [detect, setDetect] = useState('off') // off | loading | on | error: live object detection (detect.js)
+  const [seen, setSeen] = useState([])
   const canScreen = !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad/i.test(navigator.userAgent)
 
   useEffect(() => {
@@ -43,6 +47,32 @@ const Look = forwardRef(function Look({ onAsk, onClose, busy }, ref) {
     return () => { cancelled = true; stream?.getTracks().forEach((tr) => tr.stop()) }
   }, [source, facing])
 
+  useEffect(() => { // live object detection: a few times per second while it is on
+    if (detect !== 'on' || !ready) return undefined
+    let stop = false
+    let timer = 0
+    const tick = async () => {
+      if (stop) return
+      try {
+        const v = video.current
+        if (v?.videoWidth && overlay.current) {
+          const names = await detectInto(await loadDetector(), v, overlay.current, source === 'camera' && facing === 'user')
+          if (!stop) setSeen(names)
+        }
+      } catch { /* one frame failed: try the next */ }
+      if (!stop) timer = setTimeout(tick, 350)
+    }
+    tick()
+    return () => { stop = true; clearTimeout(timer); clearCanvas(overlay.current); setSeen([]) }
+  }, [detect, ready, source, facing])
+
+  const toggleDetect = async () => {
+    if (detect === 'on' || detect === 'loading') { setDetect('off'); return }
+    setDetect('loading')
+    try { await loadDetector(); setDetect((d) => (d === 'loading' ? 'on' : d)) } catch { setDetect('error') }
+  }
+  const counts = seen.reduce((m, n) => ({ ...m, [n]: (m[n] || 0) + 1 }), {})
+
   useImperativeHandle(ref, () => ({
     /** The current picture as a JPEG file (at most 1280 px), or null when nothing is shown. */
     capture: () => new Promise((resolve) => {
@@ -63,7 +93,15 @@ const Look = forwardRef(function Look({ onAsk, onClose, busy }, ref) {
       <div className="look-view">
         <video ref={video} muted playsInline className={source === 'camera' && facing === 'user' ? 'mirror' : undefined} />
         {error ? <p className="look-msg">{error}</p> : !ready && <p className="look-msg">{t('lookStarting')}</p>}
+        <canvas ref={overlay} className="look-overlay" aria-hidden="true" />
         {ready && <span className="look-live"><i />{t('lookLive')}</span>}
+        {detect === 'loading' && <span className="look-objects">{t('detectLoading')}</span>}
+        {detect === 'error' && <span className="look-objects">{t('detectFailed')}</span>}
+        {detect === 'on' && (
+          <span className="look-objects">
+            {Object.keys(counts).length ? Object.entries(counts).map(([n, k]) => (k > 1 ? `${n} ×${k}` : n)).join(' · ') : t('detectNone')}
+          </span>
+        )}
       </div>
       <div className="look-bar">
         {source === 'camera' && (
@@ -78,6 +116,10 @@ const Look = forwardRef(function Look({ onAsk, onClose, busy }, ref) {
             <Icon name={source === 'screen' ? 'camera' : 'monitor'} size={20} />
           </button>
         )}
+        <button type="button" className={detect === 'on' || detect === 'loading' ? 'cbtn on' : 'cbtn'} onClick={toggleDetect} disabled={!ready}
+                aria-pressed={detect === 'on'} aria-label={t('detect')} title={t('detect')}>
+          <Icon name="scan" size={20} />
+        </button>
         <button type="button" className="look-ask" onClick={onAsk} disabled={!ready || busy}>
           <Icon name="camera" size={18} /> {t('lookAsk')}
         </button>

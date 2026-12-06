@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     # then videos use moving pictures only). HF_TOKEN (free account, huggingface.co/settings/tokens) = more free GPU time
     video_spaces: str = "lightricks-ltx-video-distilled"
     hf_token: str = ""
+    # smart home: a Home Assistant server (free, open source) reachable from the internet, e.g. via Nabu Casa or a
+    # tunnel; the token is a long-lived access token from the Home Assistant profile page. Empty = not connected
+    ha_url: str = ""
+    ha_token: str = ""
     # 3) Ollama: local models on the server (leave empty where no Ollama runs)
     ollama_url: str = "http://127.0.0.1:11434/v1"
     ollama_model: str = ""

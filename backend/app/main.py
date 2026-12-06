@@ -376,21 +376,28 @@ def reminders(user: User = Depends(current_user)):
 
 @app.get("/api/notifications")
 def notifications(user: User = Depends(current_user)):
-    """Polled by every open device of this user; returns their reminders that are due."""
+    """Polled by every open device of this user; returns their reminders that are due. A routine (repeating
+    reminder) is handed out once and moves on to its next time; its task is carried out by the device that got it."""
+    now = utcnow()
+    out = []
     with SessionLocal() as s:
         rows = s.scalars(select(Reminder).where(Reminder.status.in_(["scheduled", "fired"]), Reminder.user_id == user.id,
-                                                Reminder.due_at <= utcnow())).all()
+                                                Reminder.due_at <= now)).all()
         for r in rows:
-            r.status = "fired"
+            out.append({"id": r.id, "text": r.text, "due_at": r.due_at, "task": r.task, "repeat": r.repeats})
+            if r.repeats:
+                r.due_at = tools.next_occurrence(r.due_at, r.repeats, now)
+            else:
+                r.status = "fired"
         s.commit()
-    return [{"id": r.id, "text": r.text, "due_at": r.due_at} for r in rows]
+    return out
 
 
 @app.post("/api/reminders/{rem_id}/done")
 def reminder_done(rem_id: int, user: User = Depends(current_user)):
     with SessionLocal() as s:
         r = s.get(Reminder, rem_id)
-        if r and r.user_id == user.id:
+        if r and r.user_id == user.id and not r.repeats:  # a routine keeps running (cancel it by asking Simon)
             r.status = "done"
             s.commit()
     return {"ok": True}
@@ -480,6 +487,43 @@ async def upload_file(file: UploadFile = File(...), language: str | None = Form(
         s.commit()
     return {"id": a.id, "name": name, "kind": kind, "chars": len(text), "readable": bool(text) or kind == "image",
             "seen_by": service}
+
+
+@app.get("/api/library")
+def library(user: User = Depends(current_user)):
+    """My files: the pictures and video clips Simon made for this user, and the files they attached."""
+    with SessionLocal() as s:
+        media_rows = s.execute(select(Picture.key, Picture.mime, Picture.prompt, Picture.created_at,
+                                      func.length(Picture.data))
+                               .where(Picture.user_id == user.id).order_by(Picture.id.desc()).limit(300)).all()
+        files_rows = s.scalars(select(Attachment).where(Attachment.user_id == user.id)
+                               .order_by(Attachment.id.desc()).limit(300)).all()
+    return {
+        "media": [{"key": k, "url": f"/api/media/{k}", "mime": m, "prompt": (p or "")[:300], "created_at": c, "size": n or 0}
+                  for k, m, p, c, n in media_rows],
+        "files": [{"id": a.id, "name": a.name, "kind": a.kind, "size": a.size, "created_at": a.created_at,
+                   "preview": (a.text or "")[:240]} for a in files_rows],
+    }
+
+
+@app.delete("/api/library/media/{key}")
+def delete_media(key: str, user: User = Depends(current_user)):
+    with SessionLocal() as s:
+        n = s.execute(delete(Picture).where(Picture.key == key, Picture.user_id == user.id)).rowcount
+        s.commit()
+    if not n:
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
+
+
+@app.delete("/api/library/files/{file_id}")
+def delete_attachment(file_id: int, user: User = Depends(current_user)):
+    with SessionLocal() as s:
+        n = s.execute(delete(Attachment).where(Attachment.id == file_id, Attachment.user_id == user.id)).rowcount
+        s.commit()
+    if not n:
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
 
 
 class SceneIn(BaseModel):
