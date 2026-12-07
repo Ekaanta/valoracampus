@@ -1,37 +1,37 @@
 /* ============================================================ tokens
    "Agent OS" HUD. Dark = night console (default), light = daylight hologram. */
 :root {
-  --bg: #F4EFE9;
-  --bg-2: #FBF8F4;
-  --grid: rgba(196, 106, 0, .05);
-  --panel: rgba(255, 255, 255, .72);
-  --panel-solid: #FCFAF7;
-  --panel-2: rgba(196, 106, 0, .05);
+  --bg: #E6ECF6;
+  --bg-2: #F6F8FD;
+  --grid: rgba(30, 70, 160, .06);
+  --panel: rgba(255, 255, 255, .7);
+  --panel-solid: #F6FAFC;
+  --panel-2: rgba(40, 90, 200, .05);
   --field: #FFFFFF;
-  --user-bg: rgba(196, 106, 0, .08);
-  --ink: #23180F;
-  --ink-2: #5A4A3C;
-  --ink-3: #8A7766;
-  --line: rgba(120, 70, 20, .14);
-  --line-2: rgba(150, 85, 20, .28);
-  --hud: #C46A00;
-  --hud-text: #A85A00;
-  --hud-hi: #6E3B00;
-  --hud-glow: rgba(196, 106, 0, .28);
-  --corner: rgba(196, 106, 0, .8);
-  --core: #D9780F;
-  --core-hi: #FFE7CC;
+  --user-bg: rgba(47, 107, 224, .08);
+  --ink: #0A1F2E;
+  --ink-2: #3D5869;
+  --ink-3: #6F8A9B;
+  --line: rgba(25, 60, 140, .14);
+  --line-2: rgba(30, 75, 170, .28);
+  --hud: #2F6BE0;
+  --hud-text: #2456BF;
+  --hud-hi: #173F94;
+  --hud-glow: rgba(47, 107, 224, .3);
+  --corner: rgba(47, 107, 224, .8);
+  --core: #3D78F0;
+  --core-hi: #D6E4FF;
   --glow: .5;
   --reactor-blend: source-over;
-  --accent: #C46A00;
+  --accent: #B46A00;
   --on-accent: #FFFFFF;
-  --accent-soft: rgba(196, 106, 0, .12);
-  --amber: #C46A00;
-  --ok: #C46A00;
+  --accent-soft: rgba(47, 107, 224, .12);
+  --amber: #B46A00;
+  --ok: #B46A00;
   --bad: #C43B3B;
-  --violet: #C46A00;
-  --rose: #C46A00;
-  --panel-shadow: 0 12px 32px -22px rgba(60, 35, 10, .45);
+  --violet: #6D4ED6;
+  --rose: #C2417A;
+  --panel-shadow: 0 12px 32px -22px rgba(10, 50, 80, .45);
   --display: 'Barlow Condensed', 'Geist', ui-sans-serif, system-ui, sans-serif;
   --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Geist Mono', ui-monospace, 'SF Mono', Consolas, monospace;
@@ -40,36 +40,36 @@
 
 /* Dark is the default (set in index.html before first paint); light only when the user picks it. */
 :root[data-theme="dark"] {
-  --bg: #050302;
-  --bg-2: #1A0F06;
-  --grid: rgba(255, 170, 80, .04);
-  --panel: rgba(20, 12, 6, .7);
-  --panel-solid: #120B05;
-  --panel-2: rgba(255, 181, 71, .05);
-  --field: rgba(10, 6, 3, .85);
-  --user-bg: rgba(255, 181, 71, .09);
-  --ink: #F6EBDD;
-  --ink-2: #C2AE98;
-  --ink-3: #85715E;
-  --line: rgba(255, 190, 120, .13);
-  --line-2: rgba(255, 190, 120, .28);
-  --hud: #FFB547;
-  --hud-text: #FFC56E;
-  --hud-hi: #FFE7C2;
-  --hud-glow: rgba(255, 160, 60, .45);
-  --corner: rgba(255, 181, 71, .85);
-  --core: #FF9A2E;
-  --core-hi: #FFF5E8;
+  --bg: #010208;
+  --bg-2: #07112B;
+  --grid: rgba(120, 160, 255, .045);
+  --panel: rgba(5, 10, 30, .68);
+  --panel-solid: #060C20;
+  --panel-2: rgba(143, 180, 255, .05);
+  --field: rgba(2, 5, 16, .85);
+  --user-bg: rgba(143, 180, 255, .09);
+  --ink: #DCE6FF;
+  --ink-2: #93A6CF;
+  --ink-3: #5B6C93;
+  --line: rgba(130, 170, 255, .13);
+  --line-2: rgba(130, 170, 255, .3);
+  --hud: #8FB4FF;
+  --hud-text: #A6C3FF;
+  --hud-hi: #DCE8FF;
+  --hud-glow: rgba(110, 150, 255, .45);
+  --corner: rgba(143, 180, 255, .85);
+  --core: #5A8CFF;
+  --core-hi: #F2F6FF;
   --glow: 1;
   --reactor-blend: lighter;
   --accent: #FFB547;
-  --on-accent: #1A0F00;
-  --accent-soft: rgba(255, 181, 71, .14);
+  --on-accent: #020614;
+  --accent-soft: rgba(143, 180, 255, .14);
   --amber: #FFB547;
   --ok: #FFB547;
   --bad: #FF6F6F;
-  --violet: #FFB547;
-  --rose: #FFB547;
+  --violet: #C4A8FF;
+  --rose: #FF7EB3;
   --panel-shadow: 0 18px 40px -24px rgba(0, 0, 0, .85);
   color-scheme: dark;
 }
@@ -704,7 +704,7 @@ input, select, textarea { border-radius: 10px; }
 .mini-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mini-sphere { position: relative; width: 40px; height: 40px; flex: none; border-radius: 50%; -webkit-tap-highlight-color: transparent; }
 
-.drawer-wrap { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(8, 4, 1, .55); animation: fadein .18s ease-out; }
+.drawer-wrap { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(2, 6, 20, .5); animation: fadein .18s ease-out; }
 .drawer { width: min(330px, 86vw); height: 100%; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
   padding: calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
   background: var(--panel-solid); border-left: 1px solid var(--line-2); box-shadow: -20px 0 50px -20px rgba(0, 0, 0, .5); animation: slidein .22s ease-out; }
@@ -1135,3 +1135,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* login on phones: the language switch and the S.I.M.O.N title stay visible */
 .login-theme .lang-btn { display: inline-flex; }
 .login-card .wordmark.big { display: block; }
+
+/* Second Brain graph: each group its own colour (blue, orange, green, purple in this order) */
+.hue-0 { color: var(--n-blue); } .hue-1 { color: var(--n-orange); } .hue-2 { color: var(--n-green); } .hue-3 { color: var(--n-purple); }
+/* the category tags in the memory list: profile and "other" no longer share a colour */
+.cat-other { color: var(--n-green); } .cat-task { color: var(--n-purple); }

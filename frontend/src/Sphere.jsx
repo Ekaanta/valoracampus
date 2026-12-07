@@ -38,24 +38,24 @@ export const SPHERE = {
   ],
   dark: {
     blend: 'lighter', // light adds up on the dark background
-    line: [255, 185, 140], // network lines
-    innerLine: [255, 215, 180],
-    ray: [255, 150, 110],
-    ring: [255, 150, 90],
-    cross: 'rgb(255,235,220)', // the little star crosses on big sparkles
-    sprite: ['rgba(255,255,255,1)', 'rgba(255,220,200,.85)', 'rgba(255,130,80,.2)'], // glowing dot: centre → edge
+    line: [140, 185, 255], // network lines
+    innerLine: [180, 215, 255],
+    ray: [110, 150, 255],
+    ring: [90, 150, 255],
+    cross: 'rgb(220,235,255)', // the little star crosses on big sparkles
+    sprite: ['rgba(255,255,255,1)', 'rgba(200,220,255,.85)', 'rgba(80,130,255,.2)'], // glowing dot: centre → edge
     glow: 1, // strength of the rim glow
     bottomLight: true, // bright light source under the sphere
     alpha: 1,
   },
   light: {
     blend: 'source-over',
-    line: [190, 75, 25],
-    innerLine: [210, 95, 40],
-    ray: [220, 110, 60],
-    ring: [220, 110, 60],
-    cross: 'rgb(190,80,30)',
-    sprite: ['rgba(170,60,20,1)', 'rgba(205,95,40,.8)', 'rgba(255,130,80,.18)'],
+    line: [25, 75, 190],
+    innerLine: [40, 95, 210],
+    ray: [60, 110, 220],
+    ring: [60, 110, 220],
+    cross: 'rgb(30,80,190)',
+    sprite: ['rgba(20,60,170,1)', 'rgba(40,95,205,.8)', 'rgba(80,130,255,.18)'],
     glow: 0.55,
     bottomLight: false,
     alpha: 1.25,
@@ -239,21 +239,21 @@ export default function Sphere({ state = 'idle' }) {
       // soft multi-step glow: almost dark inside, bright rim
       const a0 = amp * 0.12, F = R * 1.25, gl = pal.glow
       let g = x.createRadialGradient(CX, CX, 0, CX, CX, F)
-      g.addColorStop(0, `rgba(90,25,10,${0.03 * gl})`); g.addColorStop(0.4, `rgba(110,35,15,${0.05 * gl})`)
-      g.addColorStop(0.58, `rgba(150,55,25,${0.1 * gl})`); g.addColorStop(0.68, `rgba(210,90,50,${(0.2 + a0) * gl})`)
-      g.addColorStop(0.75, `rgba(255,140,90,${(0.4 + a0) * gl})`); g.addColorStop(0.8, `rgba(255,190,150,${(0.62 + a0) * gl})`)
-      g.addColorStop(0.86, `rgba(255,140,90,${0.2 * gl})`); g.addColorStop(0.93, `rgba(200,80,40,${0.06 * gl})`); g.addColorStop(1, 'rgba(0,0,0,0)')
+      g.addColorStop(0, `rgba(10,25,90,${0.03 * gl})`); g.addColorStop(0.4, `rgba(15,35,110,${0.05 * gl})`)
+      g.addColorStop(0.58, `rgba(25,55,150,${0.1 * gl})`); g.addColorStop(0.68, `rgba(50,90,210,${(0.2 + a0) * gl})`)
+      g.addColorStop(0.75, `rgba(90,140,255,${(0.4 + a0) * gl})`); g.addColorStop(0.8, `rgba(150,190,255,${(0.62 + a0) * gl})`)
+      g.addColorStop(0.86, `rgba(90,140,255,${0.2 * gl})`); g.addColorStop(0.93, `rgba(40,80,200,${0.06 * gl})`); g.addColorStop(1, 'rgba(0,0,0,0)')
       x.fillStyle = g
       x.beginPath(); x.arc(CX, CX, F, 0, 7); x.fill()
 
       if (pal.bottomLight) { // bright light source at the bottom edge
         const hy = CX + R * 0.97
         g = x.createRadialGradient(CX, hy, 0, CX, hy, R * 0.5)
-        g.addColorStop(0, `rgba(255,255,255,${0.45 + amp * 0.25})`); g.addColorStop(0.2, 'rgba(255,190,150,.3)'); g.addColorStop(1, 'rgba(0,0,0,0)')
+        g.addColorStop(0, `rgba(255,255,255,${0.45 + amp * 0.25})`); g.addColorStop(0.2, 'rgba(150,190,255,.3)'); g.addColorStop(1, 'rgba(0,0,0,0)')
         x.fillStyle = g
         x.beginPath(); x.arc(CX, hy, R * 0.5, 0, 7); x.fill()
         g = x.createLinearGradient(CX - R * 0.7, hy, CX + R * 0.7, hy)
-        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(255,235,220,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)')
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(220,235,255,.5)'); g.addColorStop(1, 'rgba(0,0,0,0)')
         x.fillStyle = g
         x.fillRect(CX - R * 0.7, hy - 0.8, R * 1.4, 1.6)
       }
@@ -344,8 +344,8 @@ export default function Sphere({ state = 'idle' }) {
         if (key >= 100) {
           const gp = Math.floor((key - 100) / 20) / 8
           x.strokeStyle = pal.blend === 'lighter'
-            ? `rgba(255,${185 + gp * 35 | 0},${140 + gp * 50 | 0},${a})`
-            : `rgba(${200 + gp * 40 | 0},${60 + gp * 40 | 0},${10 + gp * 20 | 0},${a})`
+            ? `rgba(${140 + gp * 50 | 0},${185 + gp * 35 | 0},255,${a})`
+            : `rgba(${10 + gp * 20 | 0},${60 + gp * 40 | 0},${200 + gp * 40 | 0},${a})`
           x.lineWidth = (0.7 + gp * 0.5) * boost
         } else {
           x.strokeStyle = rgba(pal.line, a)

@@ -117,7 +117,7 @@ export function Brain({ memories, onPick }) {
   const cats = CATS.filter((c) => memories.some((m) => m.category === c))
   const hubs = cats.map((c, i) => {
     const a = (i / Math.max(1, cats.length)) * Math.PI * 2 - Math.PI / 2 + 0.35
-    return { c, x: cx + Math.cos(a) * 96, y: cy + Math.sin(a) * 58 }
+    return { c, x: cx + Math.cos(a) * 96, y: cy + Math.sin(a) * 58, hue: `hue-${i % 4}` } // every group its own colour
   })
   const nodes = []
   hubs.forEach((h) => {
@@ -129,16 +129,16 @@ export function Brain({ memories, onPick }) {
   })
   return (
     <svg className="brain" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={plural('mem', memories.length)}>
-      {hubs.map((h) => <line key={h.c} x1={cx} y1={cy} x2={h.x} y2={h.y} className={`b-spoke cat-${h.c}`} />)}
-      {nodes.map(({ m, h, x, y }) => <line key={`l${m.id}`} x1={h.x} y1={h.y} x2={x} y2={y} className={`b-link cat-${m.category}`} />)}
-      {nodes.map(({ m, x, y, j }) => (
-        <circle key={m.id} cx={x} cy={y} r="2.6" className={`b-node cat-${m.category}`} style={{ animationDelay: `${(j * 0.37) % 4}s` }}
+      {hubs.map((h) => <line key={h.c} x1={cx} y1={cy} x2={h.x} y2={h.y} className={`b-spoke ${h.hue}`} />)}
+      {nodes.map(({ m, h, x, y }) => <line key={`l${m.id}`} x1={h.x} y1={h.y} x2={x} y2={y} className={`b-link ${h.hue}`} />)}
+      {nodes.map(({ m, h, x, y, j }) => (
+        <circle key={m.id} cx={x} cy={y} r="2.6" className={`b-node ${h.hue}`} style={{ animationDelay: `${(j * 0.37) % 4}s` }}
                 onClick={() => onPick?.(m)}>
           <title>{m.content}</title>
         </circle>
       ))}
       {hubs.map((h) => (
-        <g key={`h${h.c}`} className={`b-hub cat-${h.c}`}>
+        <g key={`h${h.c}`} className={`b-hub ${h.hue}`}>
           <circle cx={h.x} cy={h.y} r="4.5" />
           <text x={h.x} y={h.y - 9} textAnchor="middle">{t(`cat_${h.c}`)}</text>
         </g>
