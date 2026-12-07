@@ -1124,3 +1124,25 @@ input, select, textarea { border-radius: 10px; }
 @media (max-height: 640px) { /* very small phones: a slightly smaller sphere instead of scrolling */
   .welcome .reactor-frame { min-height: 140px; }
 }
+
+/* round 11: every icon button in a row is the same box with the same icon size */
+.topbar .top-btn, .topbar .lang-right, .topbar .user-btn { height: 40px; }
+.topbar .lang-right { width: 84px; }
+.topbar .user-btn { padding: 0 14px 0 4px; border-radius: 999px; background: var(--panel-2); }
+.topbar .user-btn .avatar { width: 30px; height: 30px; }
+.composer .cbtn.attach, .composer .cbtn.attach:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.composer .cbtn.attach .icon { width: 22px; height: 22px; }
+
+/* second brain: only the four colours (six kinds of memory share them) */
+.cat-profile { color: var(--blue); } .cat-preference { color: var(--green); } .cat-project { color: var(--orange); }
+.cat-decision { color: var(--purple); } .cat-task { color: var(--orange); } .cat-other { color: var(--purple); }
+.b-spoke { stroke: currentColor; stroke-opacity: .5; }
+.b-link { stroke: currentColor; stroke-opacity: .35; }
+.b-core { stroke: var(--blue); }
+.b-core-halo { fill: var(--purple); }
+@media (max-width: 899px) { /* phones: theme and administration live in the ≡ menu; every button 44 px */
+  .topbar .theme-btn, .topbar .admin-btn, .topbar .user-btn { display: none; }
+  .topbar .top-btn { width: 44px; height: 44px; border-radius: 14px; }
+  .composer .cbtn, .composer .send { width: 44px; height: 44px; }
+  .composer-row { gap: 6px; }
+}
