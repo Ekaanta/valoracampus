@@ -3,9 +3,8 @@ import { useEffect, useState } from 'react'
 import { api, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
-import { useTheme } from './theme.js'
 import Icon from './icons.jsx'
-import { LangToggle } from './controls.jsx'
+import { LangToggle, ThemeSwitch } from './controls.jsx'
 import { WikiSection } from './wiki.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
@@ -308,7 +307,6 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
     }
   }
   const logout = () => { setToken(null); location.reload() }
-  const [theme, toggleTheme] = useTheme()
   const initial = (me?.display_name || me?.username || '?').slice(0, 1).toUpperCase()
   return (
     <div className="view">
@@ -338,14 +336,7 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
       <Panel title={t('appearance')}>
         <div className="setting-row">
           <span className="grow">{t('themeLabel')}</span>
-          <div className="seg" role="group" aria-label={t('themeLabel')}>
-            <button className={theme === 'dark' ? 'on' : ''} onClick={() => theme !== 'dark' && toggleTheme()} aria-pressed={theme === 'dark'}>
-              <Icon name="moon" size={18} /><span>{t('darkShort')}</span>
-            </button>
-            <button className={theme === 'light' ? 'on' : ''} onClick={() => theme !== 'light' && toggleTheme()} aria-pressed={theme === 'light'}>
-              <Icon name="sun" size={18} /><span>{t('lightShort')}</span>
-            </button>
-          </div>
+          <ThemeSwitch />
         </div>
         <div className="setting-row">
           <span className="grow">{t('languageLabel')}</span>

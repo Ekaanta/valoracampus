@@ -108,19 +108,32 @@ def generate_image(prompt: str, shape: str = "square") -> tuple[bytes, str, str]
             log_activity("image_fallback", f"Pollinations (key) answered {r.status_code}")
         except Exception as err:
             log_activity("image_fallback", f"Pollinations (key) not reachable ({type(err).__name__})")
-    try:  # Pollinations: free, no key
-        url = (f"https://image.pollinations.ai/prompt/{quote(prompt)}?width={w}&height={h}&nologo=true&private=true"
-               f"&safe=true&seed={random.randint(1, 10**9)}")
-        started = time.time()
-        r = httpx.get(url, timeout=25, follow_redirects=True)
-        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) > 4000:
-            return r.content, _mime(r.content), "Pollinations (FLUX)"
-        log_activity("image_fallback", f"Pollinations answered {r.status_code} after {time.time() - started:.0f} s")
-    except Exception as err:
-        log_activity("image_fallback", f"Pollinations not reachable ({type(err).__name__})")
-    if settings.ovh_url and settings.image_model_ovh:  # OVHcloud Stable Diffusion XL: free without a key, slower
+    # No key: FLUX on its free Hugging Face Space (about 6 s). Pollinations without a key is NOT used: it stamps
+    # "pollinations.ai" on every picture, and pictures from Simon never carry a watermark.
+    headers = {"Authorization": f"Bearer {settings.hf_token}"} if settings.hf_token else {}
+    for space in [s.strip().rstrip("/") for s in settings.image_spaces.split(",") if s.strip()]:
+        base = (space if space.startswith("http") else f"https://{space.replace('/', '-').replace('.', '-').lower()}.hf.space") + "/gradio_api"
         try:
-            r = httpx.post(f"{settings.ovh_url.rstrip('/')}/images/generations", timeout=30,
+            with httpx.Client(timeout=20, follow_redirects=True, headers=headers) as c:
+                start = c.post(f"{base}/call/infer", json={"data": [prompt, 0, True, min(w, 1024), min(h, 1024), 4]})
+                event = start.json().get("event_id") if start.status_code == 200 else None
+                if not event:
+                    log_activity("image_fallback", f"{space}: start answered {start.status_code}")
+                    continue
+                text = c.get(f"{base}/call/infer/{event}", timeout=35).text  # server-sent events
+                found = re.search(r'"url":\s*"([^"]+)"', text)
+                if not found:
+                    log_activity("image_fallback", f"{space}: no picture ({text.strip()[-160:]})")
+                    continue
+                pic = c.get(found.group(1), timeout=20)
+                if pic.status_code == 200 and len(pic.content) > 4000:
+                    return pic.content, _mime(pic.content), "FLUX (Hugging Face)"
+                log_activity("image_fallback", f"{space}: download answered {pic.status_code}")
+        except Exception as err:
+            log_activity("image_fallback", f"{space} not reachable ({type(err).__name__})")
+    if settings.ovh_url and settings.image_model_ovh:  # OVHcloud Stable Diffusion XL: free without a key, slower (~40 s)
+        try:
+            r = httpx.post(f"{settings.ovh_url.rstrip('/')}/images/generations", timeout=45,
                            json={"model": settings.image_model_ovh, "prompt": prompt, "n": 1, "size": size})
             if r.status_code == 200:
                 item = (r.json().get("data") or [{}])[0]
