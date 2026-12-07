@@ -102,6 +102,7 @@ export function unlockAudio() {
 export function stopSpeaking() {
   active?.stop()
   window.speechSynthesis?.cancel()
+  duck(false)
 }
 
 /**
@@ -154,13 +155,29 @@ function cutAt(text, min) {
   return -1
 }
 
+let outGain = null // after the analyser: Simon's voice is turned down (not stopped) while the user may be talking
+
 function ensureAnalyser() {
   if (analyser) return
   analyser = ctx.createAnalyser()
   analyser.fftSize = 1024
   analyser.smoothingTimeConstant = 0.4
   levels = new Uint8Array(analyser.frequencyBinCount)
-  analyser.connect(ctx.destination)
+  outGain = ctx.createGain()
+  analyser.connect(outGain)
+  outGain.connect(ctx.destination)
+}
+
+/** Turns Simon's voice down (true) or back up (false): something was heard while he speaks; is it the user? */
+export function duck(on) {
+  if (!outGain || !ctx) return
+  outGain.gain.cancelScheduledValues(ctx.currentTime)
+  outGain.gain.setTargetAtTime(on ? 0.3 : 1, ctx.currentTime, on ? 0.03 : 0.12)
+}
+
+/** Everything Simon might be heard saying right now: the short phrases and what he has said of his answer. */
+export function fillerTexts() {
+  return [...FILLERS.de, ...FILLERS.en]
 }
 
 // At most two voice requests at a time (Fish Audio's free tier allows five in parallel).
@@ -495,6 +512,7 @@ export const MIC = {
   overNoise: 3, // speech must be this many times louder than the room noise ...
   overEcho: 2.4, // ... and this many times louder than what is left of Simon's voice
   closeAfterMs: 120000, // the conversation ends by itself after this long without anybody talking
+  maxOverSimonMs: 6000, // a recording over Simon's voice is written out after this long at the latest
 }
 
 export const micSupported = () => typeof window !== 'undefined'
@@ -582,6 +600,7 @@ export async function openMic({ onSpeech, onUtterance }) {
   let muted = false
   let floor = null // room noise
   let echo = 0.25 // how much of Simon's voice reaches the microphone after echo cancellation (learned)
+  let seenRatio = 0 // during the current recording: the loudest mic level relative to Simon's voice
   let outHold = 0 // Simon's recent loudness (his echo arrives a little later than the sound leaves)
   const windowFrames = Math.max(4, Math.round(500 / frameMs))
   const recent = [] // loud or not, for the last half second
@@ -628,11 +647,14 @@ export async function openMic({ onSpeech, onUtterance }) {
     }
 
     if (talking) {
-      const voiced = r > Math.max(M.minLevel * 0.8, floor * 2)
+      if (outHold > 0.02) seenRatio = Math.max(seenRatio, r / outHold)
+      // while Simon is audible, what is left of his voice does not count as the user still talking
+      const voiced = r > Math.max(M.minLevel * 0.8, floor * 2, outHold > 0.02 ? echo * outHold * M.overEcho * 0.7 : 0)
       userLevel = voiced ? r : userLevel * 0.6
       if (voiced) speechMs += frameMs
       quietMs = voiced ? 0 : quietMs + frameMs
-      if (quietMs >= M.endSilenceMs || (length / rate) * 1000 >= M.maxMs) finish()
+      const ms = (length / rate) * 1000
+      if (quietMs >= M.endSilenceMs || ms >= M.maxMs || (outHold > 0.02 && ms >= M.maxOverSimonMs)) finish()
       return
     }
 
@@ -657,6 +679,7 @@ export async function openMic({ onSpeech, onUtterance }) {
       talking = true
       quietMs = 0
       speechMs = voicedMs
+      seenRatio = outHold > 0.02 ? r / outHold : 0
     }
   }
 
@@ -666,7 +689,37 @@ export async function openMic({ onSpeech, onUtterance }) {
     if (on) { talking = false; frames = []; length = 0; recent.length = 0 }
   }
 
-  return { close, finish, setMuted, get talking() { return talking } }
+  // the app found that the last recording was Simon's own voice: from now on his echo must be louder to count
+  const learnEcho = () => { if (seenRatio > 0) echo = Math.min(3, Math.max(echo, (seenRatio / M.overEcho) * 1.25)) }
+
+  return { close, finish, setMuted, learnEcho, get talking() { return talking } }
+}
+
+const norm = (w) => (w || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+const STOP_WORDS = /^(stop|stopp|halt|wait|warte|nein|no|enough|genug|quiet|ruhe|pause)$/
+
+/**
+ * What the microphone wrote out, without Simon's own voice: his short phrases ("Let me check.") are taken
+ * out, and when what is left is mostly words of what he is saying, it was his echo. Returns '' for an echo.
+ */
+export function withoutEcho(text, simonSaid = '') {
+  let tokens = (text || '').split(/\s+/).filter((x) => norm(x))
+  const before = tokens.length
+  for (const f of fillerTexts()) { // remove every occurrence of a short phrase, word by word
+    const fw = f.split(/\s+/).map(norm).filter(Boolean)
+    for (let i = 0; fw.length && i + fw.length <= tokens.length;) {
+      if (fw.every((x, k) => norm(tokens[i + k]) === x)) tokens.splice(i, fw.length)
+      else i++
+    }
+  }
+  const left = tokens.map(norm).filter((x) => x.length > 1)
+  if (!left.length) return ''
+  const said = new Set((simonSaid || '').split(/\s+/).map(norm).filter((x) => x.length > 1))
+  const overlap = said.size ? left.filter((x) => said.has(x)).length / left.length : 0
+  if (overlap >= 0.7) return ''
+  // one stray word next to Simon's own phrases is his echo too - unless it is a clear "stop"
+  if (left.length < 2 && (tokens.length < before || overlap > 0) && !STOP_WORDS.test(left[0])) return ''
+  return tokens.join(' ')
 }
 
 /** Whisper writes subtitle credits for noise ("Untertitel im Auftrag des ZDF") or only "hm"; those are not the user. */
