@@ -11,9 +11,12 @@ import { micLevel, voiceLevel } from './voice.js'
  * (speaking), the thinking layers, the front of the network, the dust inside
  * the core, rising sparks and the glitter with its star crosses.
  *
- * The sample shows the sphere blue at rest and switches to its orange "Glut"
- * style while speaking (a colour filter over the blue drawing). The client chose
- * the orange look, so the Glut style is always on (with its full core).
+ * Colour, as in the sample and the client's video: blue at rest, without the
+ * core. When Simon speaks it turns into the orange "Glut" (fire) style with the
+ * full core and its HUD rings (a filtered copy of the drawing fades in over the
+ * blue one). After he has finished, the core stays full for 10 s, then half;
+ * after GLUT_HOLD seconds without speaking the sphere slowly turns blue again
+ * and the core with its HUD fades away (the sample: 30 s, the client: 20 s).
  *
  * Simon's states: speaking = the real voice loudness drives the sphere (as the
  * sample's speech rhythm does); thinking = the sample's thinking layers and
@@ -27,7 +30,7 @@ import { micLevel, voiceLevel } from './voice.js'
 
 const CX = 500
 const BASE_N = 1150 // nodes of the network (sample: 1150)
-const GLUT = true // the sample's orange "Glut" style, permanently (the client's choice)
+const GLUT_HOLD = 20 // seconds after speaking until the sphere turns blue again (the client's choice)
 
 function fib(n, withPh = true) {
   const p = []
@@ -110,7 +113,10 @@ const pc = (g, al) => `rgba(${140 + g * 50 | 0},${185 + g * 35 | 0},255,${al})` 
 export default function Sphere({ state = 'idle' }) {
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
+  const glutRef = useRef(null) // the "Glut" copy: the same drawing through the sample's fire colour filter
   const stateRef = useRef(state)
+  const endRef = useRef(-1) // when Simon last stopped speaking (performance.now() seconds)
+  if (stateRef.current === 'speaking' && state !== 'speaking') endRef.current = performance.now() / 1000
   stateRef.current = state
   // swiping rotates the sphere: yaw / pitch offsets with a little momentum after letting go
   const spin = useRef({ on: false, moved: 0, lx: 0, ly: 0, vy: 0, vp: 0, yaw: 0, pit: 0 })
@@ -118,6 +124,9 @@ export default function Sphere({ state = 'idle' }) {
   useEffect(() => {
     const c = canvasRef.current
     const x = c.getContext('2d')
+    const dc = glutRef.current
+    const dx = dc.getContext('2d')
+    let glutShown = false
     let W = 1, H = 1, S = 1, dpr = 1, model = null, paint = null
     const sp = sprite([[0, 'rgba(255,255,255,1)'], [0.15, 'rgba(200,220,255,.85)'], [0.45, 'rgba(80,130,255,.2)'], [1, 'rgba(0,0,0,0)']])
     // the back of the network: a deeper, darker colour, so one sees through the sphere
@@ -134,6 +143,10 @@ export default function Sphere({ state = 'idle' }) {
       c.height = Math.round(H * dpr)
       c.style.width = `${W}px`
       c.style.height = `${H}px`
+      dc.width = c.width
+      dc.height = c.height
+      dc.style.width = `${W}px`
+      dc.style.height = `${H}px`
       const k = detail(S)
       if (!model || model.k !== k) model = buildModel(S)
       paint?.()
@@ -143,8 +156,8 @@ export default function Sphere({ state = 'idle' }) {
     fit()
 
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    let amp = 0, sm = 0, vis = 0, tv = 0, fph = 0, lastMs = 0, cv = GLUT ? 1 : 0, raf = 0, timer = 0
-    const rm = GLUT ? 1 : 0
+    let amp = 0, sm = 0, vis = 0, tv = 0, fph = 0, lastMs = 0, raf = 0, timer = 0
+    let rm = 0, cv = 0 // Glut amount, core amount
 
     // When the voice does not pass through the analyser (browser voice fallback), syllables are imitated.
     const fakeSyllables = (T) => {
@@ -173,15 +186,31 @@ export default function Sphere({ state = 'idle' }) {
       d.pit = Math.max(-1.1, Math.min(1.1, d.pit))
       const yawO = d.yaw, pitO = d.pit
 
+      const dt = Math.min(0.5, Math.max(0, ms - lastMs) / 1000)
+      const ease = (k) => 1 - Math.pow(1 - k, dt * 60) // the sample's per-frame speeds, the same on slower phones
       fph += Math.min(0.05, Math.max(0, ms - lastMs) / 1000) * (0.5 + amp * 3.5)
       lastMs = ms
       vis += ((speaking ? 1 : 0) - vis) * 0.05
-      cv += ((GLUT ? 1 : 0) - cv) * 0.05
+      const endT = endRef.current // when Simon has finished
+      { // the sample's sequence: blue without core -> speaking: Glut with full core -> 10 s after the end the core
+        // is half -> until GLUT_HOLD s the Glut stays -> slowly back to blue, the core fades away
+        const dE = endT >= 0 ? performance.now() / 1000 - endT : -1
+        const glutOn = speaking || (dE >= 0 && dE < GLUT_HOLD)
+        rm += ((glutOn ? 1 : 0) - rm) * ease(glutOn ? 0.04 : 0.006)
+        let ct = 0
+        if (speaking) ct = 1
+        else if (dE >= 0 && dE < GLUT_HOLD) ct = dE < 10 ? 1 : 0.5
+        cv += (ct - cv) * ease(ct > cv ? 0.05 : dE >= GLUT_HOLD ? 0.006 : 0.025)
+        if (rm < 0.002) rm = 0
+        if (cv < 0.002) cv = 0
+      }
       const cm = cv, em = rm
       const fm = Math.pow(Math.max(0, Math.sin(T * 0.43 + Math.sin(T * 0.19) * 2)), 6) * (0.75 + 0.25 * Math.sin(T * 13))
-      if (GLUT) { // the sample's "Glut" colour filter over the blue drawing
-        c.style.filter = `hue-rotate(${(148 + 22 * fm).toFixed(1)}deg) sepia(${(0.4 * (1 - fm)).toFixed(2)}) saturate(${(2.7 - 0.8 * fm).toFixed(2)}) brightness(${((0.85 + 0.2 * fm) + 0.1 * Math.sin(T * 6.3) * Math.sin(T * 2.1)).toFixed(3)})`
-      }
+      const fk = 1.05 + 0.1 * Math.sin(T * 6.3) * Math.sin(T * 2.1)
+      c.style.filter = `brightness(${fk.toFixed(3)})`
+      c.style.opacity = (1 - rm).toFixed(3)
+      dc.style.filter = `hue-rotate(${(148 + 22 * fm).toFixed(1)}deg) sepia(${(0.4 * (1 - fm)).toFixed(2)}) saturate(${(2.7 - 0.8 * fm).toFixed(2)}) brightness(${((0.85 + 0.2 * fm) + 0.1 * Math.sin(T * 6.3) * Math.sin(T * 2.1)).toFixed(3)})`
+      dc.style.opacity = rm.toFixed(3)
       tv += ((thinking ? 0.45 : 0) - tv) * 0.04
       const rest = st === 'listening' ? 0.07 + 0.03 * Math.sin(T * 2) + Math.min(0.15, micLevel() * 1.5) : 0.05 + 0.03 * Math.sin(T * 1.6)
       sm += ((speaking ? target : thinking ? 0.09 + 0.04 * Math.sin(T * 2.2) : rest) - sm) * 0.5
@@ -465,6 +494,16 @@ export default function Sphere({ state = 'idle' }) {
       }
       x.globalAlpha = 1
       x.globalCompositeOperation = 'source-over'
+      if (rm > 0.003) { // the Glut copy follows the drawing
+        dx.setTransform(1, 0, 0, 1, 0, 0)
+        dx.clearRect(0, 0, dc.width, dc.height)
+        dx.drawImage(c, 0, 0)
+        glutShown = true
+      } else if (glutShown) {
+        dx.setTransform(1, 0, 0, 1, 0, 0)
+        dx.clearRect(0, 0, dc.width, dc.height)
+        glutShown = false
+      }
     }
 
     paint = () => draw(performance.now())
@@ -503,6 +542,7 @@ export default function Sphere({ state = 'idle' }) {
     <span ref={wrapRef} className={`reactor reactor-${state}`} onPointerDown={down} onPointerMove={move}
           onPointerUp={up} onPointerCancel={up} onClickCapture={click}>
       <canvas ref={canvasRef} aria-hidden="true" />
+      <canvas ref={glutRef} aria-hidden="true" style={{ pointerEvents: 'none', opacity: 0 }} />
     </span>
   )
 }
