@@ -157,6 +157,24 @@ def me(user: User = Depends(current_user)):
     return {**public(user), "assistant_name": cfg["assistant_name"], "language": cfg["language"]}
 
 
+class MePatch(BaseModel):
+    display_name: str = Field(..., max_length=120)
+
+
+@app.patch("/api/me")
+def update_me(body: MePatch, user: User = Depends(current_user)):
+    """Every user (and the administrator) can change their own name; Simon addresses them with it."""
+    name = " ".join(body.display_name.split())
+    if not name:
+        raise HTTPException(400, "The name cannot be empty")
+    with SessionLocal() as s:
+        u = s.get(User, user.id)
+        u.display_name = name[:120]
+        s.commit()
+        cfg = store.get_settings()
+        return {**public(u), "assistant_name": cfg["assistant_name"], "language": cfg["language"]}
+
+
 # ------------------------------------------------------------------ chat
 class ChatIn(BaseModel):
     message: str | None = None

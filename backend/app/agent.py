@@ -15,8 +15,9 @@ from .llm import AllProvidersFailed, PaidApprovalRequired, router
 from .tools import ToolContext, call_tool, schemas
 
 MAX_STEPS = 6
-HISTORY = 24  # messages of the conversation sent with each request; older ones live on as a summary
-OLD_MESSAGE_CHARS = 1200  # long earlier answers are shortened in that history
+HISTORY = 14  # messages of the conversation sent with each request; older ones live on as a summary
+OLD_MESSAGE_CHARS = 900  # long earlier answers are shortened in that history
+HISTORY_CHARS = 12000  # all earlier messages together (keeps every request small, so the free limits last for hours)
 
 SYSTEM = """You are {name}, the personal AI assistant of your user, in the spirit of J.A.R.V.I.S.:
 calm, competent, warm, a little witty, always loyal and honest.
@@ -167,6 +168,11 @@ def _history(conversation_id: int, user_id: int | None = None) -> list[dict]:
         elif named:
             text += "\n[Attached earlier: " + ", ".join(f["name"] for f in named) + "]"
         out.append({"role": m.role, "content": text})
+    # the oldest messages go first when the history is long (they are in the summary already)
+    while len(out) > 2 and sum(len(m["content"]) for m in out[:-1]) > HISTORY_CHARS:
+        out.pop(0)
+    while out and out[0]["role"] != "user":  # the history starts with a question
+        out.pop(0)
     return out
 
 

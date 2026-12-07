@@ -5,6 +5,7 @@ import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityTe
 import { locale, plural, t } from './i18n.js'
 import { useTheme } from './theme.js'
 import Icon from './icons.jsx'
+import { LangToggle } from './controls.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
   return (
@@ -232,7 +233,54 @@ export function HistoryPanel({ onBack, convs, convId, onOpen, onNew, onChanged }
 /* ------------------------------------------------------------------ account (every user) */
 const roleName = (role) => (role === 'admin' ? t('role_admin') : t('role_user'))
 
-export function AccountPanel({ me, onBack, onAdmin, onFiles }) {
+/** The user's own name: shown, and editable in place (every user and the administrator). */
+function NameEdit({ me, onMe }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const start = () => { setName(me?.display_name || ''); setMsg(null); setEditing(true) }
+  const save = async (e) => {
+    e.preventDefault()
+    if (!name.trim()) return setMsg({ bad: true, text: t('nameEmpty') })
+    setBusy(true)
+    try {
+      const fresh = await api('/me', { method: 'PATCH', body: { display_name: name } })
+      onMe?.(fresh)
+      setEditing(false)
+      setMsg({ text: t('nameSaved') })
+    } catch (x) { setMsg({ bad: true, text: x.message }) }
+    setBusy(false)
+  }
+  if (editing) {
+    return (
+      <form className="name-edit" onSubmit={save}>
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus aria-label={t('displayName')}
+               autoComplete="name" />
+        <div className="name-actions">
+          <button className="btn primary" disabled={busy || !name.trim()}><Icon name="check" size={18} /> {t('save')}</button>
+          <button type="button" className="btn ghost" onClick={() => { setEditing(false); setMsg(null) }}>{t('cancel')}</button>
+        </div>
+        {msg && <span className={msg.bad ? 'form-msg bad' : 'form-msg'}>{msg.text}</span>}
+      </form>
+    )
+  }
+  return (
+    <div className="name-show">
+      <div className="grow">
+        <h3 className="profile-name">{me?.display_name}</h3>
+        <p className="profile-user">@{me?.username}</p>
+        <span className={me?.role === 'admin' ? 'role-tag admin' : 'role-tag'}>{roleName(me?.role)}</span>
+        {msg && <span className={msg.bad ? 'form-msg bad' : 'form-msg'}>{msg.text}</span>}
+      </div>
+      <button className="btn edit-name" onClick={start} aria-label={t('editName')} title={t('editName')}>
+        <Icon name="edit" size={18} /><span>{t('edit')}</span>
+      </button>
+    </div>
+  )
+}
+
+export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
   const [form, setForm] = useState({ current: '', next: '', again: '' })
   const [msg, setMsg] = useState(null)
   const save = async (e) => {
@@ -248,23 +296,47 @@ export function AccountPanel({ me, onBack, onAdmin, onFiles }) {
   }
   const logout = () => { setToken(null); location.reload() }
   const [theme, toggleTheme] = useTheme()
+  const initial = (me?.display_name || me?.username || '?').slice(0, 1).toUpperCase()
   return (
     <div className="view">
       <ViewHead title={t('accTitle')} code={t('accCode')} onBack={onBack}>{t('accSub')}</ViewHead>
-      <Panel title={t('profile')}>
-        <dl className="kv">
-          <div><dt>{t('displayName')}</dt><dd>{me?.display_name}</dd></div>
-          <div><dt>{t('username')}</dt><dd>{me?.username}</dd></div>
-          <div><dt>{t('roleLabel')}</dt><dd>{roleName(me?.role)}</dd></div>
-        </dl>
+      <Panel title={t('profile')} className="profile-card">
+        <div className="profile">
+          <span className="profile-avatar" aria-hidden="true">{initial}</span>
+          <NameEdit me={me} onMe={onMe} />
+        </div>
       </Panel>
-      <Panel title={t('filesTitle')}>
-        <button className="btn" onClick={onFiles}><Icon name="file" size={16} /> {t('filesOpen')}</button>
+      <Panel title={t('shortcuts')}>
+        <div className="link-list">
+          <button className="link-row" onClick={onFiles}>
+            <b className="tone-ic tone-green"><Icon name="file" size={20} /></b>
+            <span className="grow">{t('filesTitle')}<small>{t('filesHint')}</small></span>
+            <Icon name="chevRight" size={20} />
+          </button>
+          {me?.role === 'admin' && (
+            <button className="link-row" onClick={onAdmin}>
+              <b className="tone-ic tone-purple"><Icon name="gear" size={20} /></b>
+              <span className="grow">{t('adminTitle')}<small>{t('adminHint')}</small></span>
+              <Icon name="chevRight" size={20} />
+            </button>
+          )}
+        </div>
       </Panel>
       <Panel title={t('appearance')}>
-        <div className="seg-row">
-          <button className={theme === 'dark' ? 'btn on' : 'btn'} onClick={() => theme !== 'dark' && toggleTheme()}>{t('darkTheme')}</button>
-          <button className={theme === 'light' ? 'btn on' : 'btn'} onClick={() => theme !== 'light' && toggleTheme()}>{t('lightTheme')}</button>
+        <div className="setting-row">
+          <span className="grow">{t('themeLabel')}</span>
+          <div className="seg" role="group" aria-label={t('themeLabel')}>
+            <button className={theme === 'dark' ? 'on' : ''} onClick={() => theme !== 'dark' && toggleTheme()} aria-pressed={theme === 'dark'}>
+              <Icon name="moon" size={18} /><span>{t('darkShort')}</span>
+            </button>
+            <button className={theme === 'light' ? 'on' : ''} onClick={() => theme !== 'light' && toggleTheme()} aria-pressed={theme === 'light'}>
+              <Icon name="sun" size={18} /><span>{t('lightShort')}</span>
+            </button>
+          </div>
+        </div>
+        <div className="setting-row">
+          <span className="grow">{t('languageLabel')}</span>
+          <LangToggle />
         </div>
       </Panel>
       <Panel title={t('changePw')}>
@@ -281,8 +353,7 @@ export function AccountPanel({ me, onBack, onAdmin, onFiles }) {
           </div>
         </form>
       </Panel>
-      {me?.role === 'admin' && <button className="btn wide" onClick={onAdmin}><Icon name="gear" size={16} /> {t('openAdmin')}</button>}
-      <button className="btn ghost wide" onClick={logout}><Icon name="logout" size={16} /> {t('logout')}</button>
+      <button className="btn ghost wide logout-btn" onClick={logout}><Icon name="logout" size={18} /> {t('logout')}</button>
     </div>
   )
 }
@@ -301,7 +372,7 @@ function ModelsSection() {
   const [msg, setMsg] = useState(null)
   const [tests, setTests] = useState({})
   useEffect(() => { api('/admin/models').then(setData).catch(() => {}) }, [])
-  if (!data) return null
+  if (!data?.models) return null
   const choose = (id) => {
     const p = data.presets.find((x) => x.id === id) || data.presets[0]
     setDraft({ preset: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', first: false, paid: p.free === false, vision: false, key_url: p.key_url, hint: p.hint })

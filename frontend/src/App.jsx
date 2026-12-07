@@ -15,6 +15,7 @@ import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
+import { LangToggle } from './controls.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -47,25 +48,6 @@ function ThemeToggle({ className = '' }) {
     <button className={`icon-btn ${className}`} onClick={toggle} aria-label={theme === 'dark' ? t('toLight') : t('toDark')}
             title={theme === 'dark' ? t('lightTheme') : t('darkTheme')}>
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-    </button>
-  )
-}
-
-function LangToggle() {
-  const [lang, setLang] = useLang()
-  return (
-    <button className="lang-btn" onClick={() => setLang(lang === 'de' ? 'en' : 'de')} aria-label={t('langSwitch')} title={t('langSwitch')}>
-      <span className={lang === 'de' ? 'on' : ''}>DE</span><span className={lang === 'en' ? 'on' : ''}>EN</span>
-    </button>
-  )
-}
-
-/** Phones: only the current language in the top bar (tap to switch). */
-function LangChip() {
-  const [lang, setLang] = useLang()
-  return (
-    <button className="lang-chip" onClick={() => setLang(lang === 'de' ? 'en' : 'de')} aria-label={t('langSwitch')} title={t('langSwitch')}>
-      {lang.toUpperCase()}
     </button>
   )
 }
@@ -158,6 +140,7 @@ function AccountForm({ mode, onDone, onSwitch }) {
 }
 
 /* ------------------------------------------------------------------ shell */
+const TONES = ['blue', 'purple', 'green', 'orange'] // the four colours of the design, in this order everywhere
 const TABS = [
   ['core', 'tabCore', 'core'],
   ['history', 'tabSessions', 'history'],
@@ -196,19 +179,13 @@ function Shell() {
   const [activity, setActivity] = useState([])
   const [voices, setVoices] = useState(null) // voice picker choices from the server
   const [orb, setOrb] = useState('idle') // shared with the telemetry panel
-  // phones and tablets: the bottom menu can be folded away (the chosen state is kept on the device)
-  const [menuOpen, setMenuOpen] = useState(() => { try { return localStorage.getItem('simon_menu') !== 'folded' } catch { return true } })
-  const [drawer, setDrawer] = useState(false) // the ≡ menu (phones)
+  const [drawer, setDrawer] = useState(false) // the ≡ menu (phones and tablets: all pages are in it)
   useEffect(() => {
     if (!drawer) return undefined
     const esc = (e) => { if (e.key === 'Escape') setDrawer(false) }
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [drawer])
-  const toggleMenu = () => {
-    setMenuOpen(!menuOpen)
-    try { localStorage.setItem('simon_menu', menuOpen ? 'folded' : 'open') } catch { /* private mode */ }
-  }
   const seen = useRef(new Set())
 
   const refreshConvs = useCallback(() => api('/conversations').then(setConvs).catch(() => {}), [])
@@ -270,9 +247,9 @@ function Shell() {
   const free = !stats?.paid_answers
 
   return (
-    <div className={`os view-${view}${menuOpen ? '' : ' menu-folded'}`}>
+    <div className={`os view-${view}`}>
       <header className="topbar hud">
-        <LangChip />
+        <LangToggle className="lang-left" />
         <Wordmark />
         <div id="topbar-slot" className="topbar-slot" />
         <span className="edition">{t('edition')}</span>
@@ -285,7 +262,7 @@ function Shell() {
           <span className="pill wide-only">{t('toolsPill', { n: stats?.tools_run ?? '—' })}</span>
         </div>
         <Clock />
-        <LangToggle />
+        <LangToggle className="lang-right" />
         <ThemeToggle className="theme-btn" />
         {me?.role === 'admin' && (
           <button className="icon-btn admin-btn" onClick={() => setView('admin')} aria-label={t('adminTitle')} title={t('adminTitle')}><Icon name="gear" /></button>
@@ -296,11 +273,11 @@ function Shell() {
             <span className="user-name">{me.display_name}</span>
           </button>
         )}
-        <button className="icon-btn newchat-btn" onClick={() => open(null)} aria-label={t('startNew')} title={t('startNew')}>
-          <Icon name="chatPlus" size={22} />
+        <button className="top-btn newchat-btn" onClick={() => open(null)} aria-label={t('startNew')} title={t('startNew')}>
+          <Icon name="chatPlus" size={24} />
         </button>
-        <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label={t('menu')} title={t('menu')} aria-expanded={drawer}>
-          <Icon name="menu" size={22} />
+        <button className="top-btn menu-btn" onClick={() => setDrawer(true)} aria-label={t('menu')} title={t('menu')} aria-expanded={drawer}>
+          <Icon name="menu" size={24} />
         </button>
       </header>
 
@@ -309,25 +286,26 @@ function Shell() {
           <nav className="drawer" aria-label={t('menu')} onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <Wordmark />
-              <button className="icon-btn" onClick={() => setDrawer(false)} aria-label={t('close')} title={t('close')}><Icon name="x" size={22} /></button>
+              <button className="top-btn" onClick={() => setDrawer(false)} aria-label={t('close')} title={t('close')}><Icon name="x" size={24} /></button>
             </div>
             <button className="drawer-item strong" onClick={() => { open(null); setDrawer(false) }}>
-              <Icon name="chatPlus" size={22} /><span>{t('newSession')}</span>
+              <b className="tone-ic tone-orange"><Icon name="chatPlus" size={20} /></b><span>{t('newSession')}</span>
             </button>
             {convs.length > 0 && <p className="drawer-title">{t('recent')}</p>}
             {convs.slice(0, 5).map((c) => (
               <button key={c.id} className={view === 'core' && c.id === convId ? 'drawer-item small on' : 'drawer-item small'}
                       onClick={() => { open(c.id); setDrawer(false) }}>
-                <span>{c.title}</span>
+                <Icon name="chat" size={18} /><span>{c.title}</span>
               </button>
             ))}
             <p className="drawer-title">{t('menu')}</p>
-            {[...TABS, ['files', 'filesTitle', 'file'], ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
-              <button key={k} className={view === k ? 'drawer-item on' : 'drawer-item'} onClick={() => { setView(k); setDrawer(false) }}>
-                <Icon name={icon} size={22} /><span>{t(label)}</span>
+            {[...TABS, ['files', 'filesTitle', 'file'], ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon], i) => (
+              <button key={k} className={view === k ? 'drawer-item on' : 'drawer-item'} onClick={() => { setView(k); setDrawer(false) }}
+                      aria-current={view === k ? 'page' : undefined}>
+                <b className={`tone-ic tone-${TONES[i % 4]}`}><Icon name={icon} size={20} /></b><span>{t(label)}</span>
               </button>
             ))}
-            <div className="drawer-foot"><LangToggle /><ThemeToggle /></div>
+            <div className="drawer-foot"><LangToggle /><ThemeToggle className="top-btn" /></div>
           </nav>
         </div>
       )}
@@ -364,12 +342,12 @@ function Shell() {
           {view === 'core' && (
             <ChatView convId={convId} setConvId={setConvId} onChanged={refreshAll} orb={orb} setOrb={setOrb} onNew={() => open(null)}
                       task={task} onTaskTaken={() => setTask(null)}
-                      voices={voices} me={me} menuFolded={!menuOpen} />
+                      voices={voices} me={me} />
           )}
           {view === 'memory' && <MemoryPanel onBack={back} onChanged={refreshDeck} />}
           {view === 'activity' && <ActivityPanel onBack={back} />}
           {view === 'systems' && <SystemsPanel onBack={back} providers={providers} stats={stats} />}
-          {view === 'account' && <AccountPanel me={me} onBack={back} onAdmin={() => setView('admin')} onFiles={() => setView('files')} />}
+          {view === 'account' && <AccountPanel me={me} onMe={setMe} onBack={back} onAdmin={() => setView('admin')} onFiles={() => setView('files')} />}
           {view === 'files' && <FilesPanel onBack={back} />}
           {view === 'admin' && me?.role === 'admin' && (
             <AdminPanel me={me} onBack={back} onSettingsChanged={() => api('/voices').then(setVoices).catch(() => {})} />
@@ -394,21 +372,6 @@ function Shell() {
         </aside>
       </div>
 
-      <div className="menu-dock">
-        {menuOpen && (
-          <nav className="tabbar" aria-label="Navigation">
-            {TABS.map(([k, label, icon]) => (
-              <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)} aria-current={view === k ? 'page' : undefined}>
-                <Icon name={icon} size={22} /><span>{t(label)}</span>
-              </button>
-            ))}
-          </nav>
-        )}
-        <button className="menu-fold" onClick={toggleMenu} aria-expanded={menuOpen} aria-label={menuOpen ? t('menuHide') : t('menuShow')}
-                title={menuOpen ? t('menuHide') : t('menuShow')}>
-          <Icon name={menuOpen ? 'chevDown' : 'chevUp'} size={18} />
-        </button>
-      </div>
     </div>
   )
 }
@@ -437,7 +400,7 @@ function greeting() {
 const timeOf = (m) => new Date(m.created_at || m.at || Date.now()).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 const toolLabel = (name) => (t(`t_${name}`) === `t_${name}` ? name : t(`t_${name}`))
 
-function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, menuFolded, task, onTaskTaken }) {
+function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, task, onTaskTaken }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -462,7 +425,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
-  const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
+  const short = useMedia('(max-height: 700px)') // small phones: one line of text under the sphere
+  const mid = useMedia('(max-height: 780px)')
   const phone = useMedia('(max-width: 899px)') // text mode on phones: the small sphere sits in the top bar
   const [slot, setSlot] = useState(null)
   useEffect(() => { setSlot(document.getElementById('topbar-slot')) }, [])
@@ -1027,7 +991,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
+                          greet={empty ? greetText : ''} lines={short ? 1 : mid ? 2 : 3} onOpenText={toText} />
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
@@ -1113,9 +1077,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       <form className="composer" onSubmit={submit}>
         {empty && !busy && ( /* the start screen: Simon's special abilities, one tap each */
           <div className="quick" role="group" aria-label={t('quickActions')}>
-            <button type="button" className="quick-chip" onClick={briefing}><Icon name="sun" size={17} /> {t('briefing')}</button>
-            <button type="button" className={looking ? 'quick-chip on' : 'quick-chip'} onClick={() => setLooking(true)}><Icon name="camera" size={17} /> {t('lookShort')}</button>
-            <button type="button" className="quick-chip" onClick={() => openInterpreter()}><Icon name="globe" size={17} /> {t('interpreter')}</button>
+            <button type="button" className="quick-chip tone-orange" onClick={briefing} title={t('briefing')}>
+              <Icon name="sun" size={20} /><span>{t('qBriefing')}</span>
+            </button>
+            <button type="button" className={looking ? 'quick-chip tone-blue on' : 'quick-chip tone-blue'} onClick={() => setLooking(true)} title={t('lookShort')}>
+              <Icon name="camera" size={20} /><span>{t('qLook')}</span>
+            </button>
+            <button type="button" className="quick-chip tone-green" onClick={() => openInterpreter()} title={t('interpreter')}>
+              <Icon name="globe" size={20} /><span>{t('interpreter')}</span>
+            </button>
           </div>
         )}
         <div className="composer-box">
@@ -1233,7 +1203,7 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
   const pending = lastAi?.cards?.some((c) => c.type === 'approval' && c.action?.status === 'pending')
   const hasCard = pending || lastAi?.cards?.some((c) => c.type !== 'image' && c.type !== 'video') // shown above, in the sphere's place
   return (
-    <div ref={box} className={`voice-strip lines-${lines}`} aria-live="polite">
+    <div ref={box} className={`voice-strip lines-${lines}${greet && !lastUser ? ' greet' : ''}`} aria-live="polite">
       <p className={interim ? 'vs-user live' : 'vs-user'}>{interim || lastUser?.content || ' '}</p>
       <p className="vs-simon">{simon || hint}</p>
       {hasCard && (

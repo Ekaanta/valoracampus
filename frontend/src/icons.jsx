@@ -1,6 +1,6 @@
 // Small hand-drawn icon set (24px grid, 1.6 stroke) so the UI does not depend on emoji.
 const PATHS = {
-  menu: 'M4 7h16M4 12h16M4 17h16',
+  menu: 'M4 6.5h16M4 12h16M4 17.5h16',
   plus: 'M12 5v14M5 12h14',
   chat: 'M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6a2.5 2.5 0 0 1-2.5 2.5H11l-4 4v-4h0A2 2 0 0 1 5 13z',
   memory: 'M9 4.5a3 3 0 0 0-3 3v.2A3 3 0 0 0 4.5 13a3 3 0 0 0 2 2.8V16a3 3 0 0 0 5.5 1.7M15 4.5a3 3 0 0 1 3 3v.2a3 3 0 0 1 1.5 5.3 3 3 0 0 1-2 2.8V16a3 3 0 0 1-5.5 1.7M12 6v12',
@@ -44,6 +44,7 @@ const PATHS = {
   wave: 'M4 10.5v3M8 7.5v9M12 4.5v15M16 7.5v9M20 10.5v3',
   chevUp: 'M6.5 14.5 12 9l5.5 5.5',
   chevDown: 'M6.5 9.5 12 15l5.5-5.5',
+  chevRight: 'M9.5 6.5 15 12l-5.5 5.5',
   plug: 'M9 3.5v4M15 3.5v4M7 7.5h10v3a5 5 0 0 1-10 0zM12 15.5v5',
   plusCircle: 'M12 4.4a7.6 7.6 0 1 1 0 15.2 7.6 7.6 0 0 1 0-15.2zM12 8.6v6.8M8.6 12h6.8',
   micOff: 'M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4zM7 11.5a5 5 0 0 0 10 0M12 16.5V20M4.5 4.5l15 15',
