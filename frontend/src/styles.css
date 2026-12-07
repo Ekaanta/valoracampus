@@ -1183,3 +1183,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .iconbar button { height: 40px; }
 }
 @media (max-width: 380px) { .iconbar { padding-left: 6px; padding-right: 6px; } .iconbar button { width: 46px; } }
+
+/* ============================================================ round 20: login and sign-up
+   One column that is never wider than the screen (the form was shifted right), the sphere always centred and
+   always the sample's size (never squeezed by the keyboard), its glow space taken back in proportion so the
+   title can never touch it. */
+.login { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.login-card { width: min(340px, 100%); }
+.login-reactor { --ls: min(96vw, 480px); width: var(--ls); height: var(--ls); flex: none; align-self: center;
+  margin: calc(var(--ls) * -0.17) 0 calc(var(--ls) * -0.15); }
+.login-reactor > .reactor { inset: 0; }
