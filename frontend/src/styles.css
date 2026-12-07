@@ -1153,7 +1153,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 @media (max-width: 899px) {
   .topbar { align-items: center; }
   .topbar .lang-chip, .topbar .newchat-btn, .topbar .menu-btn { width: 40px; min-width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center; }
-  .topbar .lang-chip { font: 600 20px/1 var(--sans); letter-spacing: .01em; }
+  .topbar .lang-chip { font: 600 15px/1 var(--sans); letter-spacing: .04em; }
   .topbar .newchat-btn .icon, .topbar .menu-btn .icon { width: 22px; height: 22px; }
 }
 
