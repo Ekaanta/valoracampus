@@ -197,8 +197,6 @@ function Shell() {
   const [activity, setActivity] = useState([])
   const [voices, setVoices] = useState(null) // voice picker choices from the server
   const [orb, setOrb] = useState('idle') // shared with the telemetry panel
-  // phones and tablets: the bottom menu starts folded away every time Simon opens; the arrow unfolds it
-  const [menuOpen, setMenuOpen] = useState(false)
   const [drawer, setDrawer] = useState(false) // the ≡ menu (phones)
   useEffect(() => {
     if (!drawer) return undefined
@@ -206,7 +204,6 @@ function Shell() {
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [drawer])
-  const toggleMenu = () => setMenuOpen(!menuOpen)
   const seen = useRef(new Set())
 
   const refreshConvs = useCallback(() => api('/conversations').then(setConvs).catch(() => {}), [])
@@ -268,7 +265,7 @@ function Shell() {
   const free = !stats?.paid_answers
 
   return (
-    <div className={`os view-${view}${menuOpen ? '' : ' menu-folded'}`}>
+    <div className={`os view-${view}`}>
       <header className="topbar hud">
         <LangChip />
         <Wordmark />
@@ -362,7 +359,7 @@ function Shell() {
           {view === 'core' && (
             <ChatView convId={convId} setConvId={setConvId} onChanged={refreshAll} orb={orb} setOrb={setOrb} onNew={() => open(null)}
                       task={task} onTaskTaken={() => setTask(null)}
-                      voices={voices} me={me} menuFolded={!menuOpen} />
+                      voices={voices} me={me} />
           )}
           {view === 'memory' && <MemoryPanel onBack={back} onChanged={refreshDeck} />}
           {view === 'activity' && <ActivityPanel onBack={back} />}
@@ -393,22 +390,15 @@ function Shell() {
       </div>
 
       <VoiceDebug />
-      <div className="menu-dock">
-        {menuOpen && ( /* page icons only, no words */
-          <nav className="tabbar" aria-label="Navigation">
-            {TABS.map(([k, label, icon]) => (
-              <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)} aria-current={view === k ? 'page' : undefined}
-                      aria-label={t(label)} title={t(label)}>
-                <Icon name={icon} size={20} />
-              </button>
-            ))}
-          </nav>
-        )}
-        <button className="menu-fold" onClick={toggleMenu} aria-expanded={menuOpen} aria-label={menuOpen ? t('menuHide') : t('menuShow')}
-                title={menuOpen ? t('menuHide') : t('menuShow')}>
-          <Icon name={menuOpen ? 'chevDown' : 'chevUp'} size={16} />
-        </button>
-      </div>
+      {/* phones and tablets: every page one tap away - always visible, icons only, no words */}
+      <nav className="iconbar" aria-label={t('menu')}>
+        {TABS.map(([k, label, icon]) => (
+          <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}
+                  aria-label={t(label)} title={t(label)} aria-current={view === k ? 'page' : undefined}>
+            <Icon name={icon} size={22} />
+          </button>
+        ))}
+      </nav>
     </div>
   )
 }
@@ -437,7 +427,7 @@ function greeting() {
 const timeOf = (m) => new Date(m.created_at || m.at || Date.now()).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 const toolLabel = (name) => (t(`t_${name}`) === `t_${name}` ? name : t(`t_${name}`))
 
-function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, menuFolded, task, onTaskTaken }) {
+function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, task, onTaskTaken }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -462,7 +452,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
-  const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
+  const short = useMedia('(max-height: 700px)') // small phones: one line of text under the sphere
+  const mid = useMedia('(max-height: 780px)')
   const phone = useMedia('(max-width: 899px)') // text mode on phones: the small sphere sits in the top bar
   const [slot, setSlot] = useState(null)
   useEffect(() => { setSlot(document.getElementById('topbar-slot')) }, [])
@@ -1112,7 +1103,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
+                          greet={empty ? greetText : ''} lines={short ? 1 : mid ? 2 : 3} onOpenText={toText} />
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
