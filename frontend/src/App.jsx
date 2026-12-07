@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
   MIC, createSpeaker, duck, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
-  voicePrefs, withoutEcho,
+  voicePrefs, withoutEcho, talkOverOn, echoOfAnswer, vlog, voiceDebug,
 } from './voice.js'
 import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
 import { Brain, Feed, Panel, ProviderList, Sessions, Telemetry } from './hud.jsx'
@@ -15,7 +15,7 @@ import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
-import { LangToggle, ThemeSwitch } from './controls.jsx'
+import { LangToggle, ThemeSwitch, VoiceDebug } from './controls.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -372,6 +372,7 @@ function Shell() {
         </aside>
       </div>
 
+      <VoiceDebug />
       {/* phones and tablets: every page one tap away - icons only, no words */}
       <nav className="iconbar" aria-label={t('menu')}>
         {TABS.map(([k, label, icon], i) => (
@@ -460,6 +461,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const talkState = useRef({
     parts: [], replaceLast: false, interrupted: null, lastQuestion: '', lastInterrupted: null,
     speakingSince: 0, replay: false, chain: Promise.resolve(), idle: null, barge: null,
+    quietSince: 0, // when Simon last stopped speaking (the echo of his last words may still arrive)
+    ignoredOver: false, // (diagnostics) sound over Simon was already reported for this answer
   })
 
   useEffect(() => {
@@ -512,8 +515,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     // Voice answers start with the first finished sentence, while the rest is still being written.
     const speaker = spoken || talkRef.current
       ? createSpeaker(speechLang(), {
-        filler: spoken, // a question by voice: "Moment." at once while the answer is worked out
-        onStart: () => { ts.speakingSince = performance.now(); setOrb('speaking') },
+        filler: spoken && talkOverOn(), // "Moment." while the answer is worked out (not when taking turns: he would not hear the user)
+        onStart: () => { ts.speakingSince = performance.now(); ts.ignoredOver = false; setOrb('speaking'); vlog('Simon speaks') },
         onSentence: (s) => {
           const before = heardRef.current
           heardRef.current = before ? `${before} ${s}` : s
@@ -548,6 +551,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         if (turnRef.current === turn) setSpoken(null)
       }
       if (turnRef.current !== turn) return // a newer question, or the user cutting in, took over
+      if (ts.speakingSince) { ts.quietSince = performance.now(); vlog('Simon finished, listening') }
       ts.speakingSince = 0
       setOrb(restState()) // in a conversation Simon simply listens again
       armClose()
@@ -772,14 +776,21 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const userStarts = () => {
     const ts = talkState.current
     clearTimeout(ts.idle)
+    if ((ts.replay || ts.speakingSince) && !talkOverOn()) { // taking turns: while Simon speaks, a tap stops him
+      if (!ts.ignoredOver) { ts.ignoredOver = true; vlog('sound while Simon speaks: ignored (tap stops him)') }
+      return false
+    }
+    if (!ts.replay && !ts.speakingSince && performance.now() - ts.quietSince < 700) return false // the echo of his last words
     if (ts.replay || ts.speakingSince) {
+      vlog('sound while Simon speaks: he gets quieter, checking the words')
       if (!ts.barge) {
         ts.barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
       }
       duck(true)
       return true
     }
-    if (busyRef.current) cutIn({ continuing: true, replay: false }) // Simon was still silently thinking: they had paused
+    if (busyRef.current) { vlog('user goes on while Simon thinks: joined to the question'); cutIn({ continuing: true, replay: false }) }
+    else vlog('user starts talking')
     setOrb('listening')
     setInterim(t('listeningPh'))
     return true
@@ -803,9 +814,19 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
       }
       if (!talkRef.current) return
+      vlog(`heard (${Math.round(speechMs)} ms): "${text || (failed ? 'speech-to-text failed' : '-')}"`)
+      if (!barge && text && performance.now() - ts.quietSince < 4000 + speechMs
+          && echoOfAnswer(text, `${heardRef.current} ${answerRef.current}`)) {
+        vlog('that was the end of Simon’s own answer: ignored')
+        if (!busyRef.current && !ts.speakingSince) setOrb('listening')
+        setInterim('')
+        armClose()
+        return
+      }
       if (barge) {
         ts.barge = null
         const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
+        vlog(own ? `the user talks over Simon: "${own}"` : 'only Simon’s own voice: he carries on')
         if (!own) { // only Simon's own voice (or a noise): he simply carries on
           if (text) mic.current?.learnEcho()
           duck(false)
@@ -831,6 +852,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       ts.lastInterrupted = opts.interrupted
       setInterim('')
       if (busyRef.current) { ++turnRef.current; abortRef.current?.abort(); abortRef.current = null; markBusy(false); stopSpeaking() }
+      vlog(`asks Simon: "${question}"${opts.replaceLast ? ' (completes the last question)' : ''}`)
       send(question, opts)
     })
   }
@@ -916,7 +938,16 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
 
   const micClick = () => {
     if (dictation.current) stopDictation()
-    if (talkRef.current) { endTalk(); stopSpeaking(); return } // tap again: the conversation ends
+    const ts = talkState.current
+    if (talkRef.current && (ts.speakingSince || ts.replay)) { // Simon speaks: the tap stops him, he listens again
+      vlog('tap: Simon stops and listens')
+      cutIn({ continuing: false, replay: ts.replay })
+      if (ts.speakingSince === 0) ts.quietSince = performance.now()
+      setInterim('')
+      setOrb(restState())
+      return
+    }
+    if (talkRef.current) { endTalk(); stopSpeaking(); return } // tap while he listens: the conversation ends
     if (listener.current) { listener.current.stop(); return }
     if (orb === 'speaking') { stopSpeaking(); setOrb(busy ? 'thinking' : 'idle'); return }
     startTalk()
@@ -948,6 +979,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     })
     if (turnRef.current !== turn) return
     ts.replay = false
+    if (ts.speakingSince) ts.quietSince = performance.now()
     ts.speakingSince = 0
     setSpoken(null)
     setOrb(restState())
@@ -983,7 +1015,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
 
   const empty = messages.length === 0
   const voiceMode = !empty && mode === 'voice'
-  const hint = t(`h_${orb}`)
+  const hint = orb === 'speaking' && !talkOverOn() ? t('h_speakingTap') : t(`h_${orb}`)
   const lastAi = [...messages].reverse().find((m) => m.role === 'assistant')
   const voiceView = mode === 'voice' // the large sphere with the text box (also before the first question)
   const greetText = `${greeting()}${me?.display_name ? `, ${me.display_name}` : ''}. ${t('online2')}`

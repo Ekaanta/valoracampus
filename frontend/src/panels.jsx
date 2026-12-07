@@ -4,7 +4,7 @@ import { api, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
 import Icon from './icons.jsx'
-import { LangToggle, ThemeSwitch } from './controls.jsx'
+import { LangToggle, TalkOverSwitch, ThemeSwitch } from './controls.jsx'
 import { WikiSection } from './wiki.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
@@ -341,6 +341,10 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
         <div className="setting-row">
           <span className="grow">{t('languageLabel')}</span>
           <LangToggle />
+        </div>
+        <div className="setting-row">
+          <span className="grow">{t('talkOver')}<small className="setting-hint">{t('talkOverHint')}</small></span>
+          <TalkOverSwitch />
         </div>
       </Panel>
       <Panel title={t('changePw')}>
