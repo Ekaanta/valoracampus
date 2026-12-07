@@ -76,5 +76,5 @@ def context_block(files: list, budget: int = 12_000) -> str:
             out.append(f"[Attached file: {f.name}. Its content could not be read.]")
         else:
             text = f.text if len(f.text) <= share else f.text[:share] + "\n[… the rest of the file is cut off]"
-            out.append(f"[Attached file: {f.name}]\n{text}\n[End of {f.name}]")
+            out.append(f"[Attached file: {f.name} (file id {f.id})]\n{text}\n[End of {f.name}]")
     return "\n\n" + "\n\n".join(out)

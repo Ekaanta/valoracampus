@@ -31,10 +31,12 @@ Address the user by name if you know it.{voice_rule}
 
 What you remember about the user:
 {memories}
-
+{wiki}
 Rules:
 - Use tools for live data (weather, prices, search, web pages). Never invent numbers or facts.
-- To recall things from earlier conversations, use search_memory.
+- To recall things from earlier conversations, use search_memory. For knowledge on a subject, use the wiki
+  tool: answer from the wiki pages first, and keep the wiki growing (file valuable answers, ingest files the
+  user wants to keep as knowledge, merge instead of duplicating pages).
 - Money, purchases, trades, bids, publishing, deleting or any irreversible step: only PREPARE it with
   the matching tool. It waits for the user's explicit confirmation. Never claim it was executed unless
   a tool result says so. Pending actions awaiting confirmation: {pending}
@@ -143,7 +145,18 @@ def _system_prompt(lang: str, spoken: bool = False, user_id: int | None = None, 
     return SYSTEM.format(name=cfg["assistant_name"], user=user_name, username=username,
                          now=datetime.now(tz).strftime("%A %d %B %Y, %H:%M"), tz=cfg["timezone"], city=cfg["city"],
                          lang_rule=LANG_RULES[lang], voice_rule=VOICE_RULE if spoken else "",
-                         memories=memory.memory_block(user_id), pending=pending_txt, persona=persona)
+                         memories=memory.memory_block(user_id), pending=pending_txt, persona=persona,
+                         wiki=_wiki_note(user_id))
+
+
+def _wiki_note(user_id: int | None) -> str:
+    """The titles of the user's wiki pages, so Simon knows what it already knows (read them with the wiki tool)."""
+    try:
+        from . import wiki
+        index = wiki.index_block(user_id)
+    except Exception:
+        return ""
+    return f"\nYour knowledge wiki for this user (page: summary):\n{index}\n" if index else ""
 
 
 def _history(conversation_id: int, user_id: int | None = None) -> list[dict]:
