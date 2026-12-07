@@ -20,7 +20,8 @@ from .config import settings
 from .db import log_activity
 
 COOLDOWN_SECONDS = 60
-MAX_WAIT = 12  # a rate limit that resets within this many seconds is waited out once instead of failing
+GONE_SECONDS = 6 * 3600  # a model the provider does not offer (404 / decommissioned) is skipped for hours
+MAX_WAIT = 20  # a rate limit that resets within this many seconds is waited out once instead of failing
 
 
 @dataclass
@@ -101,6 +102,12 @@ def _retry_after(err: Exception) -> float | None:
     return 30.0
 
 
+def _gone(err: Exception) -> bool:
+    """The model does not exist (any more) at this provider."""
+    text = str(err).lower()
+    return getattr(err, "status_code", None) == 404 or "decommissioned" in text or "model_not_found" in text
+
+
 def _short(err: Exception) -> str:
     return f"{type(err).__name__}: {err}"[:300]
 
@@ -130,6 +137,10 @@ class LLMRouter:
              settings.gemini_api_key, settings.gemini_model),
             ("OpenRouter", "https://openrouter.ai/api/v1", settings.openrouter_api_key, settings.openrouter_model),
         ]
+        extra = [m.strip() for m in settings.groq_extra_models.split(",")
+                 if m.strip() and m.strip() not in (settings.groq_model, settings.groq_backup_model)]
+        for i, model in enumerate(extra):  # same key, separate free limits per model
+            direct.append((f"Groq {i + 3}", "https://api.groq.com/openai/v1", settings.groq_api_key, model))
         for name, url, key, model in direct:
             if key and model:
                 self.builtin.append(Provider(name, url, key, model, timeout=45, light=name == "Groq backup"))
@@ -229,7 +240,7 @@ class LLMRouter:
         p.fail_count += 1
         p.last_error = _short(err)
         # a rate-limited provider is ready again as soon as its limit resets
-        p.cooldown_until = time.time() + (wait if wait is not None else COOLDOWN_SECONDS)
+        p.cooldown_until = time.time() + (wait if wait is not None else GONE_SECONDS if _gone(err) else COOLDOWN_SECONDS)
         log_activity("llm_failover", f"{p.name} failed, switching provider", {"error": p.last_error})
 
     def _exhausted(self, errors: list[str], allow_paid: bool, limited: list | None = None):

@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_backup_model: str = "openai/gpt-oss-20b"  # own rate limit; "" turns it off
+    # more Groq models with the same free key: each has its own per-minute and per-day limit, so long chats
+    # keep going when the first ones are used up (a model Groq no longer offers is skipped for hours)
+    groq_extra_models: str = "llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"  # fast (about 1.5 s, also reads images); "gemini-flash-latest" can hang
     openrouter_api_key: str = ""

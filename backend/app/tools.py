@@ -61,8 +61,11 @@ def tool(name: str, description: str, properties: dict, required: list[str] | No
 
 
 def schemas() -> list[dict]:
+    """Tool definitions sent with each request (smart home only when Home Assistant is connected: fewer tokens)."""
+    home = bool(settings.ha_url and settings.ha_token)
     return [{"type": "function", "function": {"name": t.name, "description": t.description,
-                                              "parameters": t.parameters}} for t in REGISTRY.values()]
+                                              "parameters": t.parameters}}
+            for t in REGISTRY.values() if home or not t.name.startswith("smart_home")]
 
 
 def call_tool(name: str, args: dict, ctx: ToolContext) -> dict:
