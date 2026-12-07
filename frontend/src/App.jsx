@@ -372,6 +372,15 @@ function Shell() {
         </aside>
       </div>
 
+      {/* phones and tablets: every page one tap away - icons only, no words */}
+      <nav className="iconbar" aria-label={t('menu')}>
+        {TABS.map(([k, label, icon], i) => (
+          <button key={k} className={`tone-${TONES[i % 4]}${view === k ? ' on' : ''}`} onClick={() => setView(k)}
+                  aria-label={t(label)} title={t(label)} aria-current={view === k ? 'page' : undefined}>
+            <Icon name={icon} size={24} />
+          </button>
+        ))}
+      </nav>
     </div>
   )
 }
@@ -559,12 +568,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
-        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event', 'wiki'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
         else if (ev.type === 'error') patchLast((m) => ({ ...m, error: ev.message, retryable: !!ev.retryable, retryAfter: ev.retry_after || 0 }))
-        else if (ev.type === 'done') finish() // the server keeps learning memories after this
+        else if (ev.type === 'done') { // the server keeps learning memories after this
+          if (ev.message_id) patchLast((m) => ({ ...m, id: ev.message_id }))
+          finish()
+        }
       }, ctl.signal)
     } catch (x) {
       if (!ctl.signal.aborted) patchLast((m) => ({ ...m, error: x.message, retryable: true, retryAfter: 0 }))
@@ -949,6 +961,17 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   )
   const canSend = !!input.trim() || attached.some((a) => a.state === 'ok')
 
+  // files a valuable answer (with its question) into the knowledge wiki
+  const toWiki = async (i, m) => {
+    const patch = (p) => setMessages((all) => all.map((x, k) => (k === i ? { ...x, ...p } : x)))
+    patch({ wiki: 'busy', wikiError: null })
+    try {
+      const r = await api('/wiki/answer', { method: 'POST', body: { message_id: m.id, language: currentLang() } })
+      patch({ wiki: r.pages?.length ? 'done' : '', wikiError: r.pages?.length ? null : t('wNothing'),
+              cards: r.pages?.length ? [...(m.cards || []), { type: 'wiki', pages: r.pages }] : m.cards })
+    } catch (x) { patch({ wiki: '', wikiError: x.message }) }
+  }
+
   // the round button on the right of the composer: send (when there is text), else switch voice <-> text
   const toVoice = () => { setMode('voice'); if (!talkRef.current) startTalk() }
   const toText = () => { setMode('text'); if (talkRef.current) endTalk() }
@@ -1024,6 +1047,12 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                     {m.provider && <span>{t('via', { p: m.provider })}</span>}
                     {m.interrupted && <span className="cut-tag">{t('interrupted')}</span>}
                     <span className="grow" />
+                    {m.content && m.id && !(busy && i === messages.length - 1) && (
+                      <button className={`replay wiki-save ${m.wiki || ''}`} onClick={() => toWiki(i, m)} disabled={m.wiki === 'busy' || m.wiki === 'done'}
+                              aria-label={t('wSaveAnswer')} title={m.wiki === 'done' ? t('wSavedCard') : m.wikiError || t('wSaveAnswer')}>
+                        {m.wiki === 'busy' ? <span className="spin" /> : <Icon name={m.wiki === 'done' ? 'check' : 'memory'} size={15} />}
+                      </button>
+                    )}
                     {m.content && !(busy && i === messages.length - 1) && (
                       <button className="replay" onClick={() => speakAgain(m.content)} aria-label={t('readAloudLong')} title={t('readAloud')}>
                         <Icon name="speaker" size={15} />
@@ -1440,6 +1469,13 @@ function Card({ card, onDecide }) {
       </figure>
     )
   }
+  if (card.type === 'wiki') { // Simon wrote or updated wiki pages
+    return (
+      <div className="wikicard"><b className="tone-ic tone-green"><Icon name="memory" size={18} /></b>
+        <span className="grow"><b>{t('wSavedCard')}</b><small>{(card.pages || []).join(' · ')}</small></span>
+      </div>
+    )
+  }
   if (card.type === 'link') {
     return (
       <a className="linkcard" href={card.url} target="_blank" rel="noreferrer">
@@ -1478,8 +1514,16 @@ const isRule = (l) => /^\s*([-*_]\s*){3,}$/.test(l)
 const cellsOf = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
 const isSeparator = (row) => cellsOf(row).every((c) => /^:?-{2,}:?$/.test(c))
 
+let onWikiLink = null // set while a wiki page is rendered: [[Title]] opens that page
+
 function inline(line) {
-  return line.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|https?:\/\/\S+)/g).map((part, k) => {
+  return line.split(/(\[\[[^\[\]]+\]\]|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|https?:\/\/\S+)/g).map((part, k) => {
+    if (/^\[\[[^\[\]]+\]\]$/.test(part)) {
+      const title = part.slice(2, -2).split('|')[0].trim()
+      const label = part.slice(2, -2).split('|').pop().trim()
+      const go = onWikiLink
+      return go ? <button key={k} type="button" className="wiki-link" onClick={() => go(title)}>{label}</button> : <strong key={k}>{label}</strong>
+    }
     if (/^`[^`]+`$/.test(part)) return <code key={k} className="inline-code">{part.slice(1, -1)}</code>
     if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={k}>{part.slice(2, -2)}</strong>
     if (/^\*[^*\s][^*]*\*$/.test(part)) return <em key={k}>{part.slice(1, -1)}</em>
@@ -1502,8 +1546,14 @@ function mdTable(rows, key) {
   )
 }
 
-/* Small, safe Markdown: paragraphs, bullet lists, headings, tables, **bold**, *italic*, links. */
-function renderText(text) {
+/* Small, safe Markdown: paragraphs, bullet lists, headings, tables, **bold**, *italic*, links, [[wiki links]]. */
+export function renderText(text, onLink = null) {
+  const before = onWikiLink
+  onWikiLink = onLink
+  try { return renderBlocks(text) } finally { onWikiLink = before }
+}
+
+function renderBlocks(text) {
   const out = []
   const lines = text.split('\n')
   let para = []

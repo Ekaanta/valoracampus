@@ -21,13 +21,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import OperationalError
 
-from . import files, media, store, tools
+from . import files, media, store, tools, wiki
 from . import voice as fish
 from .accounts import (admin_user, check_password, claim_existing_data, create_user, current_user, hash_password,
                        issue_token, public, users_exist, valid_password)
 from .agent import ensure_conversation, run_turn, save_message
 from .config import settings
-from .db import (ActivityLog, Attachment, Conversation, Memory, Message, PendingAction, Picture, Reminder, SessionLocal, User,
+from .db import (ActivityLog, Attachment, Conversation, Memory, Message, PendingAction, Picture, Reminder, SessionLocal, User, WikiPage,
                  init_db, log_activity, utcnow)
 from .llm import router, test_model
 
@@ -286,6 +286,118 @@ def delete_memory(mem_id: int, user: User = Depends(current_user)):
         s.execute(delete(Memory).where(Memory.id == mem_id, Memory.user_id == user.id))
         s.commit()
     return {"deleted": True}
+
+
+# ------------------------------------------------------------------ knowledge wiki (LLM Wiki)
+class WikiIn(BaseModel):
+    title: str = Field(..., max_length=200)
+    body: str = Field("", max_length=wiki.MAX_BODY)
+    summary: str = Field("", max_length=400)
+    kind: str = "topic"
+
+
+class WikiIngestIn(BaseModel):
+    file_id: int
+    language: str | None = None
+
+
+class WikiAnswerIn(BaseModel):
+    message_id: int
+    language: str | None = None
+
+
+class WikiSchemaIn(BaseModel):
+    text: str = Field("", max_length=6000)
+
+
+class WikiLintIn(BaseModel):
+    language: str | None = None
+
+
+@app.get("/api/wiki")
+def wiki_overview(user: User = Depends(current_user)):
+    """The three layers: sources (counts), pages (without their text) and the schema."""
+    return {"pages": [wiki.public(p) for p in wiki.pages(user.id)], "stats": wiki.stats(user.id),
+            "schema": wiki.get_schema(user.id), "default_schema": wiki.DEFAULT_SCHEMA}
+
+
+@app.get("/api/wiki/{page_id}")
+def wiki_page(page_id: int, user: User = Depends(current_user)):
+    p = wiki.get(user.id, page_id)
+    if not p:
+        raise HTTPException(404)
+    linked_from = [{"id": o.id, "title": o.title} for o in wiki.pages(user.id) if p.slug in (o.links or [])]
+    return {**wiki.public(p, full=True), "linked_from": linked_from}
+
+
+def _check_title(user_id: int, title: str, page_id: int | None = None) -> None:
+    other = wiki.get(user_id, wiki.slugify(title))
+    if not title.strip():
+        raise HTTPException(400, "The title cannot be empty")
+    if other and other.id != page_id:
+        raise HTTPException(409, "A page with this title exists already")
+
+
+@app.post("/api/wiki")
+def wiki_create(body: WikiIn, user: User = Depends(current_user)):
+    _check_title(user.id, body.title)
+    p = wiki.write(user.id, body.title, body.body, body.summary, body.kind, sources=[{"type": "user", "name": "manual"}])
+    return wiki.public(p, full=True)
+
+
+@app.put("/api/wiki/{page_id}")
+def wiki_update(page_id: int, body: WikiIn, user: User = Depends(current_user)):
+    if not wiki.get(user.id, page_id):
+        raise HTTPException(404)
+    _check_title(user.id, body.title, page_id)
+    p = wiki.write(user.id, body.title, body.body, body.summary, body.kind, page_id=page_id)
+    return wiki.public(p, full=True)
+
+
+@app.delete("/api/wiki/{page_id}")
+def wiki_delete(page_id: int, user: User = Depends(current_user)):
+    if not wiki.remove(user.id, page_id):
+        raise HTTPException(404)
+    return {"deleted": True}
+
+
+@app.post("/api/wiki/ingest")
+async def wiki_ingest(body: WikiIngestIn, user: User = Depends(current_user)):
+    """Ingest: Simon reads a file and writes or updates wiki pages from it."""
+    try:
+        out = await asyncio.to_thread(wiki.ingest_file, user.id, body.file_id, settings.lang(body.language))
+    except Exception as err:  # every AI provider busy
+        raise HTTPException(503, f"The AI is busy right now, please try again ({type(err).__name__})")
+    if out.get("error"):
+        raise HTTPException(400, out["error"])
+    return out
+
+
+@app.post("/api/wiki/answer")
+async def wiki_file_answer(body: WikiAnswerIn, user: User = Depends(current_user)):
+    """Files a valuable answer from a chat (with its question) into the wiki."""
+    with SessionLocal() as s:
+        answer = s.get(Message, body.message_id)
+        conv = s.get(Conversation, answer.conversation_id) if answer else None
+        if not answer or answer.role != "assistant" or not conv or conv.user_id != user.id:
+            raise HTTPException(404)
+        question = s.scalars(select(Message).where(Message.conversation_id == conv.id, Message.role == "user",
+                                                   Message.id < answer.id).order_by(Message.id.desc())).first()
+        q_text, a_text, conv_id = (question.content if question else ""), answer.content, conv.id
+    try:
+        return await asyncio.to_thread(wiki.file_answer, user.id, q_text, a_text, conv_id, settings.lang(body.language))
+    except Exception as err:
+        raise HTTPException(503, f"The AI is busy right now, please try again ({type(err).__name__})")
+
+
+@app.post("/api/wiki/lint")
+async def wiki_lint(body: WikiLintIn, user: User = Depends(current_user)):
+    return await asyncio.to_thread(wiki.lint, user.id, settings.lang(body.language))
+
+
+@app.put("/api/wiki-schema")
+def wiki_schema(body: WikiSchemaIn, user: User = Depends(current_user)):
+    return {"schema": wiki.set_schema(user.id, body.text)}
 
 
 # ------------------------------------------------------------------ approvals
@@ -717,7 +829,7 @@ def admin_delete_user(user_id: int, admin: User = Depends(admin_user)):
             raise HTTPException(400, "At least one active administrator must remain")
         conv_ids = select(Conversation.id).where(Conversation.user_id == user_id)
         s.execute(delete(Message).where(Message.conversation_id.in_(conv_ids)))
-        for model in (Conversation, Memory, Reminder, PendingAction, ActivityLog):
+        for model in (Conversation, Memory, Reminder, PendingAction, ActivityLog, WikiPage, Attachment):
             s.execute(delete(model).where(model.user_id == user_id))
         s.delete(u)
         s.commit()

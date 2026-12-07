@@ -103,6 +103,26 @@ class Memory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class WikiPage(Base):
+    """The user's knowledge wiki (LLM Wiki): interlinked Markdown pages Simon writes and keeps up to date.
+
+    Sources (files, chats, web pages) stay unchanged; the pages hold what was learned from them;
+    the schema (instructions) says how Simon organises the pages.
+    """
+    __tablename__ = "wiki_pages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
+    slug: Mapped[str] = mapped_column(String(120), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(30), default="topic")  # topic | entity | concept | comparison | answer
+    links: Mapped[list | None] = mapped_column(JSON, nullable=True)  # slugs of related pages
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{"type": "file|chat|web", "id", "name"}]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ActivityLog(Base):
     __tablename__ = "activity_log"
     id: Mapped[int] = mapped_column(primary_key=True)

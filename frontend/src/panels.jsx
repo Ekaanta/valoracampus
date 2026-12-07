@@ -6,6 +6,7 @@ import { locale, plural, t } from './i18n.js'
 import { useTheme } from './theme.js'
 import Icon from './icons.jsx'
 import { LangToggle } from './controls.jsx'
+import { WikiSection } from './wiki.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
   return (
@@ -28,6 +29,8 @@ export function MemoryPanel({ onBack, onChanged }) {
   const [q, setQ] = useState('')
   const [draft, setDraft] = useState({ content: '', category: 'profile' })
   const [editing, setEditing] = useState(null)
+  const [tab, setTab] = useState(() => { try { return localStorage.getItem('simon_mem_tab') || 'wiki' } catch { return 'wiki' } })
+  const pick = (k) => { setTab(k); try { localStorage.setItem('simon_mem_tab', k) } catch { /* private mode */ } }
 
   const load = () => api(`/memories?q=${encodeURIComponent(q)}`).then((rows) => {
     setItems(rows)
@@ -57,6 +60,15 @@ export function MemoryPanel({ onBack, onChanged }) {
   return (
     <div className="view">
       <ViewHead title={t('memTitle')} code={t('memCode')} onBack={onBack}>{t('memSub')}</ViewHead>
+      <div className="seg mem-tabs" role="tablist" aria-label={t('memTitle')}>
+        <button role="tab" aria-selected={tab === 'wiki'} className={tab === 'wiki' ? 'on' : ''} onClick={() => pick('wiki')}>
+          <Icon name="memory" size={18} /><span>{t('wTab')}</span>
+        </button>
+        <button role="tab" aria-selected={tab === 'facts'} className={tab === 'facts' ? 'on' : ''} onClick={() => pick('facts')}>
+          <Icon name="user" size={18} /><span>{t('wFactsTab')}</span>
+        </button>
+      </div>
+      {tab === 'wiki' ? <WikiSection onChanged={onChanged} /> : <>
       <Panel title={t('graph')} meta={plural('mem', all.length)} className="brain-panel">
         <Brain memories={all} onPick={(m) => setEditing(m)} />
       </Panel>
@@ -99,6 +111,7 @@ export function MemoryPanel({ onBack, onChanged }) {
         ))}
         {!items.length && <li className="empty">{q ? t('noMatch') : t('noMem')}</li>}
       </ul>
+      </>}
     </div>
   )
 }

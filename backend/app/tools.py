@@ -172,6 +172,51 @@ def _search_memory(args: dict, ctx: ToolContext) -> dict:
     return memory.search(args["query"], user_id=ctx.user_id)
 
 
+@tool("wiki",
+      "The user's knowledge wiki: interlinked Markdown pages you maintain. search = find pages on a subject "
+      "(check before researching it again); read = one page in full; write = create or update a page (merge new "
+      "knowledge into the existing page, link related pages with [[Title]]); ingest_file = turn an attached file "
+      "(file id) into wiki pages; lint = check the wiki for problems. File valuable answers (research, "
+      "comparisons, explanations worth keeping) with write.",
+      {"action": {"type": "string", "enum": ["search", "read", "write", "ingest_file", "lint"]},
+       "query": {"type": "string", "description": "search words, or the page title for read"},
+       "title": {"type": "string"}, "summary": {"type": "string", "description": "one sentence"},
+       "body": {"type": "string", "description": "Markdown"},
+       "kind": {"type": "string", "enum": ["topic", "entity", "concept", "comparison", "answer"]},
+       "file_id": {"type": "integer"}},
+      ["action"])
+def _wiki(args: dict, ctx: ToolContext) -> dict:
+    from . import wiki
+    action, uid = args.get("action"), ctx.user_id
+    if action == "search":
+        found = wiki.search(uid, args.get("query") or args.get("title") or "")
+        return {"pages": found} if found else {"pages": [], "note": "Nothing in the wiki on this yet."}
+    if action == "read":
+        p = wiki.get(uid, args.get("title") or args.get("query") or "")
+        if not p:
+            return {"error": "No page with this title. Use search."}
+        return {"title": p.title, "summary": p.summary, "body": p.body, "links": p.links, "sources": p.sources}
+    if action == "write":
+        if not (args.get("title") and args.get("body")):
+            return {"error": "write needs title and body."}
+        src = {"type": "chat", "id": ctx.conversation_id, "name": (ctx.user_message or "")[:80]}
+        p = wiki.write(uid, args["title"], args["body"], args.get("summary", ""), args.get("kind", "topic"),
+                       sources=[src])
+        ctx.ui.append({"type": "wiki", "pages": [p.title]})
+        return {"saved": True, "title": p.title}
+    if action == "ingest_file":
+        if not args.get("file_id"):
+            return {"error": "ingest_file needs the file id."}
+        out = wiki.ingest_file(uid, int(args["file_id"]), ctx.language)
+        if out.get("pages"):
+            ctx.ui.append({"type": "wiki", "pages": out["pages"]})
+        return out
+    if action == "lint":
+        out = wiki.lint(uid, ctx.language)
+        return {"issues": out["issues"][:15], "pages": out["pages"]}
+    return {"error": "Unknown action."}
+
+
 # --------------------------------------------------------------------- weather
 WEATHER_CODES = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog",
                  51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 61: "light rain", 63: "rain",

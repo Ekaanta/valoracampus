@@ -1,6 +1,6 @@
 // Minimal service worker so SIMON can be installed as an app on phones and desktops.
 // API calls always go to the network; only the app shell is cached for offline start.
-const CACHE = 'simon-shell-v1'
+const CACHE = 'simon-shell-v2'
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])))
