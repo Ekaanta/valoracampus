@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { t, useLang } from './i18n.js'
+import { setVoicePrefs, talkOverOn, voiceDebug } from './voice.js'
 import { useTheme } from './theme.js'
 import Icon from './icons.jsx'
 
@@ -26,5 +28,35 @@ export function ThemeSwitch({ className = '' }) {
       <span className={theme === 'dark' ? 'on' : ''}><Icon name="moon" size={18} /></span>
       <span className={theme === 'light' ? 'on' : ''}><Icon name="sun" size={18} /></span>
     </button>
+  )
+}
+
+/** Talking over Simon (he stops when you talk) or taking turns (a tap stops him): Off | On. */
+export function TalkOverSwitch() {
+  const [on, setOn] = useState(talkOverOn)
+  const flip = () => { const v = !on; setVoicePrefs({ talkOver: v }); setOn(v) }
+  return (
+    <button type="button" role="switch" aria-checked={on} className={`lang-switch onoff is-${on ? 'on' : 'off'}`}
+            onClick={flip} aria-label={t('talkOver')} title={t('talkOver')}>
+      <i aria-hidden="true" />
+      <span className={on ? '' : 'on'}>{t('offShort')}</span>
+      <span className={on ? 'on' : ''}>{t('onShort')}</span>
+    </button>
+  )
+}
+
+/** ?voicedebug=1: what the microphone heard and what Simon did with it, on the screen. */
+export function VoiceDebug() {
+  const [items, setItems] = useState(voiceDebug.items)
+  useEffect(() => {
+    voiceDebug.listeners.add(setItems)
+    return () => { voiceDebug.listeners.delete(setItems) }
+  }, [])
+  if (!voiceDebug.on) return null
+  return (
+    <div className="voice-debug" aria-hidden="true">
+      <b>voice debug · {talkOverOn() ? 'talk over Simon' : 'taking turns'} · ?voicedebug=0 ends it</b>
+      {items.map((x, i) => <div key={i}>{x}</div>)}
+    </div>
   )
 }

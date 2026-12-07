@@ -1306,3 +1306,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   margin: -64px 0 -60px; }
 .login-card .wordmark.big { margin-top: 14px; }
 .login-form { margin-top: 22px; }
+
+/* ============================================================ round 15 */
+.onoff.is-on i { transform: translateX(100%); }
+.setting-row .grow small.setting-hint { display: block; margin-top: 3px; color: var(--ink-3); font-size: 12.5px; line-height: 1.4; }
+.setting-row:has(.setting-hint) { align-items: center; gap: 12px; }
+.voice-debug { position: fixed; z-index: 200; left: 8px; right: 8px; top: calc(66px + env(safe-area-inset-top)); max-height: 42vh;
+  overflow: hidden; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, .78); color: #9effc6;
+  font: 10.5px/1.45 var(--mono); pointer-events: none; }
+.voice-debug b { display: block; color: #ffd27a; margin-bottom: 4px; }

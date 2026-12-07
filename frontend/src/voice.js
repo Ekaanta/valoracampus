@@ -76,6 +76,33 @@ export function setVoicePrefs(patch) {
 }
 
 /**
+ * Talking over Simon: he stops as soon as the user talks. Off by default on phones and tablets: their
+ * loudspeaker reaches the microphone, so Simon would hear himself. Then the conversation takes turns
+ * (he listens whenever he is silent) and a tap stops him. The user can switch it in the profile.
+ */
+export function talkOverOn() {
+  const v = voicePrefs().talkOver
+  if (typeof v === 'boolean') return v
+  try { return !window.matchMedia('(pointer: coarse)').matches } catch { return true }
+}
+
+/* Voice diagnostics: open the app with ?voicedebug=1 (and ?voicedebug=0 to end it). What the microphone
+   heard and what Simon did with it is shown on the screen, so a problem on a phone can be seen. */
+export const voiceDebug = { on: false, items: [], listeners: new Set() }
+try {
+  const q = new URLSearchParams(window.location.search).get('voicedebug')
+  if (q === '1') localStorage.setItem('simon_voice_debug', '1')
+  if (q === '0') localStorage.removeItem('simon_voice_debug')
+  voiceDebug.on = localStorage.getItem('simon_voice_debug') === '1'
+} catch { /* private mode */ }
+export function vlog(text) {
+  if (!voiceDebug.on) return
+  const at = new Date().toLocaleTimeString([], { hour12: false })
+  voiceDebug.items = [...voiceDebug.items.slice(-13), `${at} ${text}`]
+  voiceDebug.listeners.forEach((fn) => fn(voiceDebug.items))
+}
+
+/**
  * Loudness of Simon's voice right now, as the sphere expects it ("target", 0 to 0.7; 0 between words
  * and sentences), or null while the browser's own voice is used. Formula from the client's sphere spec.
  */
@@ -720,6 +747,17 @@ export function withoutEcho(text, simonSaid = '') {
   // one stray word next to Simon's own phrases is his echo too - unless it is a clear "stop"
   if (left.length < 2 && (tokens.length < before || overlap > 0) && !STOP_WORDS.test(left[0])) return ''
   return tokens.join(' ')
+}
+
+/**
+ * Right after Simon has spoken: is this only the end of his own answer coming back (at least three words,
+ * almost all of them his)? Short real replies ("ja", "no thanks") are never taken for an echo.
+ */
+export function echoOfAnswer(text, simonSaid = '') {
+  const w = (text || '').split(/\s+/).map(norm).filter((x) => x.length > 1)
+  const said = new Set((simonSaid || '').split(/\s+/).map(norm).filter((x) => x.length > 1))
+  if (w.length < 3 || !said.size) return false
+  return w.filter((x) => said.has(x)).length / w.length >= 0.8
 }
 
 /** Whisper writes subtitle credits for noise ("Untertitel im Auftrag des ZDF") or only "hm"; those are not the user. */
