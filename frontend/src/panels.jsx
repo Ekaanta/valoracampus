@@ -4,7 +4,8 @@ import { api, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
 import Icon from './icons.jsx'
-import { LangToggle, TalkOverSwitch, ThemeSwitch } from './controls.jsx'
+import { useTheme } from './theme.js'
+import { setVoicePrefs, talkOverOn } from './voice.js'
 import { WikiSection } from './wiki.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
@@ -295,6 +296,7 @@ function NameEdit({ me, onMe }) {
 export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
   const [form, setForm] = useState({ current: '', next: '', again: '' })
   const [msg, setMsg] = useState(null)
+  const [talkOver, setTalkOver] = useState(talkOverOn)
   const save = async (e) => {
     e.preventDefault()
     if (form.next !== form.again) return setMsg({ bad: true, text: t('pwMismatch') })
@@ -307,45 +309,29 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
     }
   }
   const logout = () => { setToken(null); location.reload() }
-  const initial = (me?.display_name || me?.username || '?').slice(0, 1).toUpperCase()
+  const [theme, toggleTheme] = useTheme()
+  const pickTalkOver = (on) => { setVoicePrefs({ talkOver: on }); setTalkOver(on) }
   return (
     <div className="view">
       <ViewHead title={t('accTitle')} code={t('accCode')} onBack={onBack}>{t('accSub')}</ViewHead>
       <Panel title={t('profile')} className="profile-card">
-        <div className="profile">
-          <span className="profile-avatar" aria-hidden="true">{initial}</span>
-          <NameEdit me={me} onMe={onMe} />
-        </div>
+        <div className="profile-old"><NameEdit me={me} onMe={onMe} /></div>
       </Panel>
-      <Panel title={t('shortcuts')}>
-        <div className="link-list">
-          <button className="link-row" onClick={onFiles}>
-            <b className="tone-ic tone-green"><Icon name="file" size={20} /></b>
-            <span className="grow">{t('filesTitle')}<small>{t('filesHint')}</small></span>
-            <Icon name="chevRight" size={20} />
-          </button>
-          {me?.role === 'admin' && (
-            <button className="link-row" onClick={onAdmin}>
-              <b className="tone-ic tone-purple"><Icon name="gear" size={20} /></b>
-              <span className="grow">{t('adminTitle')}<small>{t('adminHint')}</small></span>
-              <Icon name="chevRight" size={20} />
-            </button>
-          )}
-        </div>
+      <Panel title={t('filesTitle')}>
+        <button className="btn" onClick={onFiles}><Icon name="file" size={15} /> {t('filesOpen')}</button>
       </Panel>
       <Panel title={t('appearance')}>
-        <div className="setting-row">
-          <span className="grow">{t('themeLabel')}</span>
-          <ThemeSwitch />
+        <div className="seg-row">
+          <button className={theme === 'dark' ? 'btn on' : 'btn'} onClick={() => theme !== 'dark' && toggleTheme()}>{t('darkTheme')}</button>
+          <button className={theme === 'light' ? 'btn on' : 'btn'} onClick={() => theme !== 'light' && toggleTheme()}>{t('lightTheme')}</button>
         </div>
-        <div className="setting-row">
-          <span className="grow">{t('languageLabel')}</span>
-          <LangToggle />
+      </Panel>
+      <Panel title={t('talkOver')}>
+        <div className="seg-row">
+          <button className={!talkOver ? 'btn on' : 'btn'} onClick={() => pickTalkOver(false)}>{t('offShort')}</button>
+          <button className={talkOver ? 'btn on' : 'btn'} onClick={() => pickTalkOver(true)}>{t('onShort')}</button>
         </div>
-        <div className="setting-row">
-          <span className="grow">{t('talkOver')}<small className="setting-hint">{t('talkOverHint')}</small></span>
-          <TalkOverSwitch />
-        </div>
+        <small className="setting-hint">{t('talkOverHint')}</small>
       </Panel>
       <Panel title={t('changePw')}>
         <form className="form-grid" onSubmit={save}>
@@ -361,7 +347,8 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
           </div>
         </form>
       </Panel>
-      <button className="btn ghost wide logout-btn" onClick={logout}><Icon name="logout" size={18} /> {t('logout')}</button>
+      {me?.role === 'admin' && <button className="btn wide" onClick={onAdmin}><Icon name="gear" size={15} /> {t('openAdmin')}</button>}
+      <button className="btn ghost wide" onClick={logout}><Icon name="logout" size={15} /> {t('logout')}</button>
     </div>
   )
 }
