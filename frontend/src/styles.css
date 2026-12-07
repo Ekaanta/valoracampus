@@ -1252,3 +1252,32 @@ input, select, textarea { border-radius: 10px; }
   .iconbar button { height: 42px; }
 }
 @media (max-width: 380px) { .iconbar { padding-left: 6px; padding-right: 6px; } .iconbar button { width: 48px; } }
+
+/* ============================================================ round 13 */
+/* the input row always fits, also in a live conversation (extra mute button): on phones the voice
+   choice is a round button like the others; every button keeps its size, only the space between shrinks */
+.composer-row > * { flex-shrink: 0; }
+.composer-row > .grow { flex: 1 1 0; min-width: 0; }
+.voice-chip .vc-ic { display: none; }
+@media (max-width: 560px) {
+  .voice-chip-wrap { flex: none; }
+  .voice-chip { width: 44px; max-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%;
+    border: 0; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-2); }
+  .voice-chip span, .voice-chip .vc-chev { display: none; }
+  .voice-chip .vc-ic { display: block; width: 22px; height: 22px; }
+  .voice-chip[aria-expanded="true"] { color: var(--purple); background: color-mix(in srgb, var(--purple) 14%, transparent); }
+  .composer-row { gap: 6px; }  .voice-menu { left: -100px; right: auto; width: min(260px, calc(100vw - 32px)); } /* starts where the row starts */
+}
+@media (max-width: 349px) {
+  .composer .cbtn, .composer .send, .voice-chip { width: 40px; max-width: 40px; height: 40px; }
+  .composer-row { gap: 4px; }
+  .voice-menu { left: -88px; }
+}
+
+/* a bigger sphere: it fills more of its space, still centred, still clear of the title */
+.welcome .reactor-frame > .reactor { inset: -17% 0; }
+@media (max-width: 899px) { .welcome .reactor-frame > .reactor { inset: -17% -9%; } }
+@media (min-width: 900px) {
+  .welcome .reactor-frame { max-height: min(62vh, 620px); }
+  .welcome .reactor-frame > .reactor { inset: -20% 0; }
+}

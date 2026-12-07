@@ -1272,7 +1272,7 @@ function VoiceChip({ voices, onPreview }) {
     <div className="voice-chip-wrap" ref={wrap}>
       <button type="button" className="voice-chip" onClick={() => setOpen(!open)} aria-expanded={open}
               aria-label={`${t('voiceLabel')}: ${current?.name}`} title={t('voiceLabel')}>
-        <span>{t('voiceChip')}</span><Icon name={open ? 'chevDown' : 'chevUp'} size={13} />
+        <Icon name="speaker" size={22} className="vc-ic" /><span>{t('voiceChip')}</span><Icon name={open ? 'chevDown' : 'chevUp'} size={13} className="vc-chev" />
       </button>
       {open && (
         <div className="voice-menu" role="dialog" aria-label={t('voiceLabel')}>
