@@ -1281,3 +1281,28 @@ input, select, textarea { border-radius: 10px; }
   .welcome .reactor-frame { max-height: min(62vh, 620px); }
   .welcome .reactor-frame > .reactor { inset: -20% 0; }
 }
+
+/* ============================================================ round 14 */
+/* text fields show focus with their own border; no second outline inside a field (it looked like a box in a box) */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+.field-search input, .field-search input:focus { border: 0; box-shadow: none; background: transparent; height: 100%; padding: 0; }
+.field-search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+
+/* theme switch: moon | sun, same size and look as DE | EN */
+.theme-switch span { display: grid; place-items: center; }
+.theme-switch span .icon { width: 18px; height: 18px; }
+.theme-switch.is-light i { transform: translateX(100%); }
+.lang-switch.small { width: 76px; height: 36px; padding: 3px; font-size: 12px; }
+.lang-switch.small i { top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); }
+.theme-switch.small span .icon { width: 16px; height: 16px; }
+.drawer-foot { display: flex; align-items: center; gap: 10px; }
+
+/* login and sign-up: small controls in their own row (never on the sphere), a bigger sphere */
+.login { display: flex; flex-direction: column; align-items: center; justify-content: center; overflow-x: hidden;
+  padding: calc(64px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom)); }
+.login-theme { position: absolute; z-index: 5; top: calc(14px + env(safe-area-inset-top)); right: 16px; gap: 8px; }
+.login-card { position: relative; z-index: 1; }
+.login-reactor { pointer-events: none; width: min(140vw, 640px); height: max(300px, min(140vw, 600px, calc(100dvh - 252px)));
+  margin: -64px 0 -60px; }
+.login-card .wordmark.big { margin-top: 14px; }
+.login-form { margin-top: 22px; }

@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     # then videos use moving pictures only). HF_TOKEN (free account, huggingface.co/settings/tokens) = more free GPU time
     video_spaces: str = "lightricks-ltx-video-distilled"
     hf_token: str = ""
+    # free picture Spaces on Hugging Face (no key; HF_TOKEN gives more free GPU time). No watermark.
+    image_spaces: str = "black-forest-labs/FLUX.1-schnell"
     # smart home: a Home Assistant server (free, open source) reachable from the internet, e.g. via Nabu Casa or a
     # tunnel; the token is a long-lived access token from the Home Assistant profile page. Empty = not connected
     ha_url: str = ""

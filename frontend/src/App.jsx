@@ -15,7 +15,7 @@ import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
-import { LangToggle } from './controls.jsx'
+import { LangToggle, ThemeSwitch } from './controls.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -60,7 +60,7 @@ function Wordmark({ big = false }) {
 function AuthFrame({ busy, title, sub, children }) {
   return (
     <div className="login">
-      <div className="login-theme"><LangToggle /><ThemeToggle /></div>
+      <div className="login-theme"><LangToggle className="small" /><ThemeSwitch className="small" /></div>
       <div className="login-card">
         <div className="login-reactor"><Sphere state={busy ? 'thinking' : 'idle'} /></div>
         <Wordmark big />
@@ -305,7 +305,7 @@ function Shell() {
                 <b className={`tone-ic tone-${TONES[i % 4]}`}><Icon name={icon} size={20} /></b><span>{t(label)}</span>
               </button>
             ))}
-            <div className="drawer-foot"><LangToggle /><ThemeToggle className="top-btn" /></div>
+            <div className="drawer-foot"><LangToggle /><ThemeSwitch /></div>
           </nav>
         </div>
       )}
