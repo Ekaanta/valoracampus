@@ -1140,3 +1140,26 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .hue-0 { color: var(--n-blue); } .hue-1 { color: var(--n-orange); } .hue-2 { color: var(--n-green); } .hue-3 { color: var(--n-purple); }
 /* the category tags in the memory list: profile and "other" no longer share a colour */
 .cat-other { color: var(--n-green); } .cat-task { color: var(--n-purple); }
+
+/* ============================================================ round 18
+   The sphere exactly as in the client's sample ("Sprechende Kristall-Sphäre": a canvas of min(96vw, 480px),
+   radius 290 of 1000), now orange. Only on a screen too short for it does it get smaller. */
+.welcome .reactor-frame { flex: 0 1 auto; height: min(96vw, 480px); max-height: min(96vw, 480px); min-height: 150px; }
+.welcome .reactor-frame > .reactor { inset: 0 auto; left: 50%; width: min(96vw, 480px); transform: translateX(-50%); }
+.login-reactor { width: min(96vw, 480px); height: min(96vw, 480px, calc(100dvh - 300px)); }
+.login-reactor > .reactor { inset: 0; }
+
+/* phones: DE and the two top icons the same size, on one line */
+@media (max-width: 899px) {
+  .topbar { align-items: center; }
+  .topbar .lang-chip, .topbar .newchat-btn, .topbar .menu-btn { width: 40px; min-width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center; }
+  .topbar .lang-chip { font: 600 20px/1 var(--sans); letter-spacing: .01em; }
+  .topbar .newchat-btn .icon, .topbar .menu-btn .icon { width: 22px; height: 22px; }
+}
+
+/* the bottom menu: little space under the fold arrow */
+@media (max-width: 1199px) {
+  .menu-fold { height: 22px; }
+  .menu-dock { padding-bottom: max(2px, calc(env(safe-area-inset-bottom) - 16px)); }
+  .composer { padding-bottom: 4px; }
+}

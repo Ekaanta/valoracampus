@@ -197,8 +197,8 @@ function Shell() {
   const [activity, setActivity] = useState([])
   const [voices, setVoices] = useState(null) // voice picker choices from the server
   const [orb, setOrb] = useState('idle') // shared with the telemetry panel
-  // phones and tablets: the bottom menu can be folded away (the chosen state is kept on the device)
-  const [menuOpen, setMenuOpen] = useState(() => { try { return localStorage.getItem('simon_menu') !== 'folded' } catch { return true } })
+  // phones and tablets: the bottom menu starts folded away every time Simon opens; the arrow unfolds it
+  const [menuOpen, setMenuOpen] = useState(false)
   const [drawer, setDrawer] = useState(false) // the ≡ menu (phones)
   useEffect(() => {
     if (!drawer) return undefined
@@ -206,10 +206,7 @@ function Shell() {
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [drawer])
-  const toggleMenu = () => {
-    setMenuOpen(!menuOpen)
-    try { localStorage.setItem('simon_menu', menuOpen ? 'folded' : 'open') } catch { /* private mode */ }
-  }
+  const toggleMenu = () => setMenuOpen(!menuOpen)
   const seen = useRef(new Set())
 
   const refreshConvs = useCallback(() => api('/conversations').then(setConvs).catch(() => {}), [])
