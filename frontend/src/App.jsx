@@ -45,7 +45,7 @@ export default function App() {
 function ThemeToggle({ className = '' }) {
   const [theme, toggle] = useTheme()
   return (
-    <button className={`icon-btn ${className}`} onClick={toggle} aria-label={theme === 'dark' ? t('toLight') : t('toDark')}
+    <button className={className.includes('top-btn') ? className : `icon-btn ${className}`} onClick={toggle} aria-label={theme === 'dark' ? t('toLight') : t('toDark')}
             title={theme === 'dark' ? t('lightTheme') : t('darkTheme')}>
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>
@@ -263,9 +263,9 @@ function Shell() {
         </div>
         <Clock />
         <LangToggle className="lang-right" />
-        <ThemeToggle className="theme-btn" />
+        <ThemeToggle className="top-btn theme-btn" />
         {me?.role === 'admin' && (
-          <button className="icon-btn admin-btn" onClick={() => setView('admin')} aria-label={t('adminTitle')} title={t('adminTitle')}><Icon name="gear" /></button>
+          <button className="top-btn admin-btn" onClick={() => setView('admin')} aria-label={t('adminTitle')} title={t('adminTitle')}><Icon name="gear" size={24} /></button>
         )}
         {me && (
           <button className="user-btn" onClick={() => setView('account')} aria-label={t('accTitle')} title={t('accTitle')}>
@@ -1107,7 +1107,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                     placeholder={dictating ? t('dictatingPh') : orb === 'listening' ? t('listeningPh') : t('placeholder')} aria-label={t('message')} />
           <div className="composer-row" onMouseDown={(e) => { if (e.target.closest('button') && document.activeElement === textarea.current) e.preventDefault() }}>
             <button type="button" className="cbtn attach" onClick={() => fileInput.current?.click()} aria-label={t('attach')} title={t('attach')}>
-              <Icon name="plus" size={26} />
+              <Icon name="plus" size={22} />
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />

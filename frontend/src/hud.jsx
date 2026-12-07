@@ -129,8 +129,8 @@ export function Brain({ memories, onPick }) {
   })
   return (
     <svg className="brain" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={plural('mem', memories.length)}>
-      {hubs.map((h) => <line key={h.c} x1={cx} y1={cy} x2={h.x} y2={h.y} className="b-spoke" />)}
-      {nodes.map(({ m, h, x, y }) => <line key={`l${m.id}`} x1={h.x} y1={h.y} x2={x} y2={y} className="b-link" />)}
+      {hubs.map((h) => <line key={h.c} x1={cx} y1={cy} x2={h.x} y2={h.y} className={`b-spoke cat-${h.c}`} />)}
+      {nodes.map(({ m, h, x, y }) => <line key={`l${m.id}`} x1={h.x} y1={h.y} x2={x} y2={y} className={`b-link cat-${m.category}`} />)}
       {nodes.map(({ m, x, y, j }) => (
         <circle key={m.id} cx={x} cy={y} r="2.6" className={`b-node cat-${m.category}`} style={{ animationDelay: `${(j * 0.37) % 4}s` }}
                 onClick={() => onPick?.(m)}>
