@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
-  MIC, createSpeaker, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
-  voicePrefs,
+  MIC, createSpeaker, duck, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
+  voicePrefs, withoutEcho,
 } from './voice.js'
 import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
 import { Brain, Feed, Panel, ProviderList, Sessions, Telemetry } from './hud.jsx'
@@ -454,11 +454,12 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const markBusy = (on) => { busyRef.current = on; setBusy(on) }
   const abortRef = useRef(null) // stops the answer while it is still being written
   const heardRef = useRef('') // what Simon has already said aloud of the current answer
+  const answerRef = useRef('') // the whole text of the answer Simon is giving (or replaying) right now
   const mic = useRef(null) // the open conversation microphone
   // the user's turn in a conversation: the pieces said so far and how they relate to Simon's last answer
   const talkState = useRef({
     parts: [], replaceLast: false, interrupted: null, lastQuestion: '', lastInterrupted: null,
-    speakingSince: 0, replay: false, chain: Promise.resolve(), idle: null,
+    speakingSince: 0, replay: false, chain: Promise.resolve(), idle: null, barge: null,
   })
 
   useEffect(() => {
@@ -503,8 +504,10 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const turn = ++turnRef.current
     const ts = talkState.current
     heardRef.current = ''
+    answerRef.current = ''
     ts.speakingSince = 0
     ts.replay = false
+    ts.barge = null
     if (text) ts.lastQuestion = text
     // Voice answers start with the first finished sentence, while the rest is still being written.
     const speaker = spoken || talkRef.current
@@ -562,6 +565,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         } else if (ev.type === 'status') patchLast((m) => ({ ...m, status: ev.text }))
         else if (ev.type === 'provider') patchLast((m) => ({ ...m, provider: ev.name, model: ev.model }))
         else if (ev.type === 'token') {
+          answerRef.current += ev.text
           speaker?.push(ev.text)
           patchLast((m) => ({ ...m, status: null, content: m.content + ev.text }))
         }
@@ -633,6 +637,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     ts.parts = []
     ts.interrupted = null
     ts.replaceLast = false
+    ts.barge = null
+    duck(false)
     setInterim('')
     if (!busyRef.current && !ts.speakingSince) setOrb('idle')
   }
@@ -643,6 +649,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     mutedRef.current = on
     setMutedState(on)
     mic.current?.setMuted(on)
+    if (on) { talkState.current.barge = null; duck(false) } // what was being heard is dropped
     if (!talkRef.current) return
     setInterim(on ? t('mutedNote') : '')
     if (!busyRef.current && !talkState.current.speakingSince) setOrb(on ? 'idle' : 'listening')
@@ -719,41 +726,60 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     return ms.slice(0, i)
   }
 
-  // The microphone noticed the user talking. Returning false ignores it.
-  const userStarts = () => {
+  // The user really talks over Simon: his answer stops. continuing: they had only paused (he had just begun),
+  // so what they say now completes the question before; otherwise he knows how much of his answer they heard.
+  const cutIn = ({ continuing, replay }) => {
     const ts = talkState.current
-    clearTimeout(ts.idle)
-    if (ts.replay) { // a replayed answer: simply stop it
+    duck(false)
+    if (replay) { // a replayed answer: simply stop it
+      if (!ts.replay) return
       ++turnRef.current
       stopSpeaking()
       ts.replay = false
       ts.speakingSince = 0
       setSpoken(null)
-    } else if (busyRef.current || ts.speakingSince) {
-      const continuing = !ts.speakingSince || performance.now() - ts.speakingSince < 2500
-      ++turnRef.current // the answer that is cut off must not change the state any more
-      abortRef.current?.abort()
-      abortRef.current = null
-      markBusy(false)
-      stopSpeaking()
-      setSpoken(null)
-      if (continuing) { // they had only paused: what comes now completes the last question
-        ts.parts = [ts.lastQuestion, ...ts.parts].filter(Boolean)
-        ts.replaceLast = true
-        ts.interrupted = ts.lastInterrupted
-        setMessages(dropLastExchange)
-      } else {
-        ts.interrupted = heardRef.current
-        ts.replaceLast = false
-        setMessages((ms) => {
-          const copy = [...ms]
-          const i = copy.length - 1
-          if (copy[i]?.role === 'assistant') copy[i] = { ...copy[i], interrupted: true, status: null }
-          return copy
-        })
-      }
-      ts.speakingSince = 0
+      return
     }
+    if (!(busyRef.current || ts.speakingSince)) return // the answer had ended meanwhile: this is a new question
+    ++turnRef.current // the answer that is cut off must not change the state any more
+    abortRef.current?.abort()
+    abortRef.current = null
+    markBusy(false)
+    stopSpeaking()
+    setSpoken(null)
+    if (continuing) {
+      ts.parts = [ts.lastQuestion, ...ts.parts].filter(Boolean)
+      ts.replaceLast = true
+      ts.interrupted = ts.lastInterrupted
+      setMessages(dropLastExchange)
+    } else {
+      ts.interrupted = heardRef.current
+      ts.replaceLast = false
+      setMessages((ms) => {
+        const copy = [...ms]
+        const i = copy.length - 1
+        if (copy[i]?.role === 'assistant') copy[i] = { ...copy[i], interrupted: true, status: null }
+        return copy
+      })
+    }
+    ts.speakingSince = 0
+    setOrb('listening')
+  }
+
+  // The microphone noticed somebody talking. While Simon is audible it may be his own voice coming back from
+  // the loudspeaker (phones whose echo cancellation lets it through): then he only gets quieter, and he stops
+  // once the words are written out and turn out to be the user's (userSaid). Returning false ignores it.
+  const userStarts = () => {
+    const ts = talkState.current
+    clearTimeout(ts.idle)
+    if (ts.replay || ts.speakingSince) {
+      if (!ts.barge) {
+        ts.barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
+      }
+      duck(true)
+      return true
+    }
+    if (busyRef.current) cutIn({ continuing: true, replay: false }) // Simon was still silently thinking: they had paused
     setOrb('listening')
     setInterim(t('listeningPh'))
     return true
@@ -764,10 +790,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const ts = talkState.current
     ts.chain = ts.chain.then(async () => {
       if (!talkRef.current) return
+      const barge = ts.barge // heard while Simon was audible: perhaps only his echo
       let text = ''
       let failed = false
       if (speechMs >= MIC.minSpeechMs) { // shorter: a cough or a click
-        if (!mic.current?.talking) { setOrb('thinking'); setInterim('') }
+        if (!barge && !mic.current?.talking) { setOrb('thinking'); setInterim('') }
         try {
           text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim()
         } catch (x) {
@@ -776,6 +803,18 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
       }
       if (!talkRef.current) return
+      if (barge) {
+        ts.barge = null
+        const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
+        if (!own) { // only Simon's own voice (or a noise): he simply carries on
+          if (text) mic.current?.learnEcho()
+          duck(false)
+          armClose()
+          return
+        }
+        cutIn(barge)
+        text = own
+      }
       if (realSpeech(text)) ts.parts.push(text)
       if (mic.current?.talking) return // they are talking again: wait for the rest
       if (!ts.parts.length) { // only a noise (or not understood)
@@ -896,6 +935,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const turn = ++turnRef.current
     const ts = talkState.current
     ts.replay = true
+    answerRef.current = text
     setOrb('thinking')
     let said = ''
     await speak(text, speechLang(), {
