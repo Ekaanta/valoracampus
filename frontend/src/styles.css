@@ -953,10 +953,11 @@ input, select, textarea { border-radius: 10px; }
 
 /* the sphere: big, and allowed to glow past its frame */
 .welcome .reactor-stage { padding: 6px 0 0; }
-.welcome .reactor-frame { flex: 1 1 auto; height: auto; min-height: 170px; max-height: 430px; margin-bottom: -26px; border-radius: 0; }
-.welcome .reactor-frame > .reactor { inset: -10% 0 -16%; }
+/* the sphere sits in the middle of its frame and never reaches the title under it (also not when it grows while speaking) */
+.welcome .reactor-frame { flex: 1 1 auto; height: auto; min-height: 170px; max-height: 430px; margin-bottom: 6px; border-radius: 0; }
+.welcome .reactor-frame > .reactor { inset: -12% 0; }
 @media (max-width: 899px) { /* phones: the sphere may be wider than the screen allows for its glow (the sphere itself always fits) */
-  .welcome .reactor-frame > .reactor { inset: -10% -9% -16%; }
+  .welcome .reactor-frame > .reactor { inset: -12% -9%; }
   .welcome .reactor-frame { max-height: 500px; }
 }
 .welcome .stage-text { position: relative; z-index: 1; width: 100%; padding: 0 16px; gap: 10px; }
@@ -1067,7 +1068,7 @@ input, select, textarea { border-radius: 10px; }
 .form-actions .btn, .view .btn.wide { min-height: 44px; border-radius: 14px; }
 
 /* login: the sphere as big as on the voice screen */
-.login-reactor { width: min(100vw, 560px); height: min(100vw, 460px); margin: -64px 0 -74px; }
+.login-reactor { width: min(100vw, 560px); height: min(100vw, 460px); margin: -64px 0 -52px; }
 .login-theme { gap: 10px; }
 .login-theme .icon-btn { width: 44px; height: 44px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink); }
 .login-form input { height: 48px; font-size: 16px; border-radius: 14px; }
@@ -1120,3 +1121,6 @@ input, select, textarea { border-radius: 10px; }
 }
 .login { grid-template-columns: minmax(0, 1fr); }
 .login-card .wordmark.big { display: block; margin-top: 18px; }
+@media (max-height: 640px) { /* very small phones: a slightly smaller sphere instead of scrolling */
+  .welcome .reactor-frame { min-height: 140px; }
+}
