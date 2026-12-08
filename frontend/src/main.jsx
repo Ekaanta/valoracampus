@@ -3,6 +3,13 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './styles.css'
 
+// The sphere keeps one size: the screen height when Simon opens decides it once (CSS --vh0). The keyboard,
+// the browser's toolbars or an opened menu do not change it; only turning the phone (a new width) does.
+let fixedWidth = window.innerWidth
+const fixHeight = () => document.documentElement.style.setProperty('--vh0', `${window.innerHeight}px`)
+fixHeight()
+window.addEventListener('resize', () => { if (window.innerWidth !== fixedWidth) { fixedWidth = window.innerWidth; fixHeight() } })
+
 createRoot(document.getElementById('root')).render(<App />)
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

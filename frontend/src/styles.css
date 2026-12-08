@@ -1199,3 +1199,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .os:not(.menu-folded) .menu-dock { background: var(--panel-solid); }
   .os:not(.menu-folded) .menu-dock .tabbar { background: transparent; }
 }
+
+/* ============================================================ round 27
+   One sphere size, always: the sample's size min(96vw, 480px), or smaller on a short phone - fixed once when
+   Simon opens (--vh0), so the start screen, a conversation and the open or folded menu all show the same sphere. */
+:root { --vh0: 100vh; }
+.core.welcome { --sphere: clamp(140px, min(96vw, 480px, calc(var(--vh0) - var(--sphere-room, 480px))), 480px); }
+.welcome .reactor-frame { flex: none; height: var(--sphere); max-height: none; min-height: 0; }
+.welcome .reactor-frame > .reactor { width: var(--sphere); }
+
+/* the text under the sphere: no border; with the menu open its background is the tint of the round buttons */
+.voice-strip { border-color: transparent; }
+.voice-strip:not(.lines-1) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+/* text chat: space between the last message and the input box (messages fade out before it) */
+.live .composer { padding-top: 14px; }
+.live .scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+.live .thread { padding-bottom: 28px; }
