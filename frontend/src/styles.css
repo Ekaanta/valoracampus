@@ -1204,9 +1204,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
    One sphere size, always: the sample's size min(96vw, 480px), or smaller on a short phone - fixed once when
    Simon opens (--vh0), so the start screen, a conversation and the open or folded menu all show the same sphere. */
 :root { --vh0: 100vh; }
-.core.welcome { --sphere: clamp(140px, min(96vw, 480px, calc(var(--vh0) - var(--sphere-room, 480px))), 480px); }
-.welcome .reactor-frame { flex: none; height: var(--sphere); max-height: none; min-height: 0; }
-.welcome .reactor-frame > .reactor { width: var(--sphere); }
+/* the client's "perfect" screenshot: the sphere's canvas is the full screen width (its ring 60% of the width),
+   whatever is around it; its glow may reach behind the top bar and the title. Fixed once (--vh0), so the
+   sphere never changes size. On short phones it gets only as small as needed to stay clear of the title. */
+.core.welcome { --sphere: clamp(140px, min(100vw, 480px, calc((var(--vh0) - 520px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 0.58)), 480px); }
+.welcome .reactor-frame { flex: 1 1 auto; height: auto; max-height: none; min-height: calc(var(--sphere) * 0.58 + 40px); margin-bottom: 0; }
+.welcome .reactor-frame > .reactor { inset: auto; top: 50%; left: 50%; width: var(--sphere); height: var(--sphere); transform: translate(-50%, -50%); }
+.core.welcome .core-body, .welcome .reactor-stage { overflow: visible; }
+.topbar { position: relative; z-index: 6; } /* above the sphere's glow: DE and the icons stay tappable */
 
 /* the text under the sphere: no border; with the menu open its background is the tint of the round buttons */
 .voice-strip { border-color: transparent; }
