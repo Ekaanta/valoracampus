@@ -1193,3 +1193,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .login-reactor { --ls: min(96vw, 480px); width: var(--ls); height: var(--ls); flex: none; align-self: center;
   margin: calc(var(--ls) * -0.17) 0 calc(var(--ls) * -0.15); }
 .login-reactor > .reactor { inset: 0; }
+
+/* ============================================================ round 21: a bigger sphere on the main screen
+   The sphere may draw past its space (its canvas is 130% of the space's height and up to 130% of the screen
+   width), so the empty space around it disappears; it stays centred and keeps clear of the title. */
+.welcome .reactor-frame { margin-bottom: 0; }
+.welcome .reactor-frame > .reactor { inset: -15% auto; left: 50%; width: min(130vw, 640px); transform: translateX(-50%); }
+.welcome .reactor-stage { overflow: visible; }
+.core.welcome .core-body { overflow-x: clip; }
