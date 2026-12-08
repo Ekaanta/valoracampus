@@ -4,6 +4,7 @@ import { api, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
 import Icon from './icons.jsx'
+import { PasswordInput } from './controls.jsx'
 import { useTheme } from './theme.js'
 import { setVoicePrefs, talkOverOn } from './voice.js'
 import { WikiSection } from './wiki.jsx'
@@ -336,11 +337,11 @@ export function AccountPanel({ me, onMe, onBack, onAdmin, onFiles }) {
       <Panel title={t('changePw')}>
         <form className="form-grid" onSubmit={save}>
           <label className="field"><span>{t('currentPw')}</span>
-            <input type="password" autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} /></label>
+            <PasswordInput autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} /></label>
           <label className="field"><span>{t('newPw')}</span>
-            <input type="password" autoComplete="new-password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} /></label>
+            <PasswordInput autoComplete="new-password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} /></label>
           <label className="field"><span>{t('passwordAgain')}</span>
-            <input type="password" autoComplete="new-password" value={form.again} onChange={(e) => setForm({ ...form, again: e.target.value })} /></label>
+            <PasswordInput autoComplete="new-password" value={form.again} onChange={(e) => setForm({ ...form, again: e.target.value })} /></label>
           <div className="form-actions">
             <button className="btn primary" disabled={!form.current || !form.next}>{t('save')}</button>
             {msg && <span className={msg.bad ? 'form-msg bad' : 'form-msg'}>{msg.text}</span>}
@@ -440,7 +441,7 @@ function ModelsSection() {
           <label className="field"><span>{t('f_model')}</span>
             <input value={draft.model} placeholder={draft.hint || ''} autoCapitalize="none" onChange={(e) => set({ model: e.target.value })} /></label>
           <label className="field"><span>{t('f_key')}</span>
-            <input type="password" value={draft.api_key} autoComplete="off" onChange={(e) => set({ api_key: e.target.value })} />
+            <PasswordInput value={draft.api_key} autoComplete="off" onChange={(e) => set({ api_key: e.target.value })} />
             {draft.key_url && <a className="field-link" href={draft.key_url} target="_blank" rel="noreferrer">{t('getKey')}</a>}</label>
           <label className="check wide"><input type="checkbox" checked={draft.first} onChange={(e) => set({ first: e.target.checked })} /><span>{t('f_first')}</span></label>
           <label className="check wide"><input type="checkbox" checked={draft.paid} onChange={(e) => set({ paid: e.target.checked })} /><span>{t('f_paid')}</span></label>
