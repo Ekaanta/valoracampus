@@ -1214,6 +1214,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* round 23: the icon lines as thick as the strokes of the bold DE letters (they looked thinner, so smaller);
    sizes and shifts recomputed so bubble and menu lines still span exactly the DE cap height */
 @media (max-width: 899px) {
-  .topbar .newchat-btn .icon { width: 17.83px; height: 17.83px; stroke-width: 2.3; transform: translateY(0.76px); }
+  .topbar .newchat-btn .icon { width: 14.09px; height: 14.09px; stroke-width: 2.6; transform: translateY(-0.5px); } /* tail included */
   .topbar .menu-btn .icon { width: 18.48px; height: 18.48px; stroke-width: 2.8; transform: translateY(-0.36px); }
 }
