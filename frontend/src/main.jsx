@@ -6,9 +6,18 @@ import './styles.css'
 // The sphere keeps one size: the screen height when Simon opens decides it once (CSS --vh0). The keyboard,
 // the browser's toolbars or an opened menu do not change it; only turning the phone (a new width) does.
 let fixedWidth = window.innerWidth
-const fixHeight = () => document.documentElement.style.setProperty('--vh0', `${window.innerHeight}px`)
+let fixedHeight = window.innerHeight
+const fixHeight = () => { fixedHeight = window.innerHeight; document.documentElement.style.setProperty('--vh0', `${fixedHeight}px`) }
+// the on-screen keyboard: the page gets much shorter at the same width (the sphere then fits the space left)
+const keyboard = () => document.documentElement.classList.toggle('keyboard', window.innerHeight < fixedHeight - 150)
 fixHeight()
-window.addEventListener('resize', () => { if (window.innerWidth !== fixedWidth) { fixedWidth = window.innerWidth; fixHeight() } })
+const onResize = () => {
+  if (window.innerWidth !== fixedWidth) { fixedWidth = window.innerWidth; fixHeight() }
+  keyboard()
+}
+window.addEventListener('resize', onResize)
+window.visualViewport?.addEventListener('resize', onResize)
+if (window.ResizeObserver) new ResizeObserver(onResize).observe(document.documentElement)
 
 createRoot(document.getElementById('root')).render(<App />)
 

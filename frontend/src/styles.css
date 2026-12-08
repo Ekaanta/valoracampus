@@ -1227,3 +1227,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
 .live .thread { padding-bottom: 28px; }
 
+
+/* keyboard open: the sphere is drawn whole in the space that is left (title, states and text step aside) */
+.keyboard .welcome .stage-text { display: none; }
+.keyboard .welcome .reactor-frame { flex: 1 1 auto; min-height: 0; height: auto; }
+.keyboard .welcome .reactor-frame > .reactor { inset: 0; left: 0; top: 0; width: auto; height: auto; transform: none; }
