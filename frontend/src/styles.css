@@ -1233,5 +1233,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .keyboard .welcome .reactor-frame { flex: 1 1 auto; min-height: 0; height: auto; }
 .keyboard .welcome .reactor-frame > .reactor { inset: 0; left: 0; top: 0; width: auto; height: auto; transform: none; }
 
-/* the VOICE (speaker) button looks like all the other round buttons: no ring, same fill as the text box */
-.voice-chip, .voice-chip:hover { border-color: transparent; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* composer icons are plain, like the + icon: no circle, no ring, no fill; a state shows only in the icon colour */
+.composer .cbtn, .composer .cbtn:hover, .composer .cbtn.on, .composer .cbtn.rec, .composer .cbtn.muted,
+.composer .send, .composer .send:hover:not(:disabled), .composer .send:disabled,
+.voice-chip, .voice-chip:hover { background: none; border-color: transparent; box-shadow: none; }
+.composer .cbtn, .composer .cbtn.mode, .voice-chip { color: var(--ink-2); }
+.composer .cbtn:hover, .voice-chip:hover { color: var(--ink); }
+.composer .cbtn.on, .composer .send:not(:disabled) { color: var(--accent); }
+.composer .cbtn.muted { color: var(--amber); }
+.composer .send:disabled { color: var(--ink-3); }
+.composer .cbtn.rec { color: var(--ink); animation: rec-pulse 1.6s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: .45; } }
