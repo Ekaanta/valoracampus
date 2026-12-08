@@ -462,8 +462,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
-  const short = useMedia('(max-height: 700px)') // small phones: one line of text under the sphere
-  const mid = useMedia('(max-height: 780px)')
+  const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
   const phone = useMedia('(max-width: 899px)') // text mode on phones: the small sphere sits in the top bar
   const [slot, setSlot] = useState(null)
   useEffect(() => { setSlot(document.getElementById('topbar-slot')) }, [])
@@ -1113,7 +1112,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={short ? 1 : mid ? 2 : 3} onOpenText={toText} />
+                          greet={empty ? greetText : ''} lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
