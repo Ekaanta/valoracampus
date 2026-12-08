@@ -463,6 +463,17 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
   const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
+  // Tall screens have room for the 3-line text box under the full-size sphere with the menu open; on short ones
+  // (a phone browser with its address bar) the text stays one line each, so nothing has to scroll or overlap.
+  const [roomy] = useState(() => {
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'
+    document.body.appendChild(probe)
+    const cs = getComputedStyle(probe)
+    const safe = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+    probe.remove()
+    return window.innerHeight - safe >= 480 + 0.58 * Math.min(window.innerWidth, 480) + 40
+  })
   const phone = useMedia('(max-width: 899px)') // text mode on phones: the small sphere sits in the top bar
   const [slot, setSlot] = useState(null)
   useEffect(() => { setSlot(document.getElementById('topbar-slot')) }, [])
@@ -1112,7 +1123,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={menuFolded && narrow ? 1 : 3} onOpenText={toText} />
+                          greet={empty ? greetText : ''} lines={(menuFolded && narrow) || !roomy ? 1 : 3} onOpenText={toText} />
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
