@@ -935,7 +935,7 @@ input, select, textarea { border-radius: 10px; }
 .composer-row > * { flex-shrink: 0; }
 .composer-row > .grow { flex: 1 1 0; min-width: 0; }
 .voice-chip .vc-ic { display: none; }
-@media (max-width: 400px) {
+@media (max-width: 380px) {
   .voice-chip { width: 40px; max-width: 40px; padding: 0; justify-content: center; border-radius: 50%; }
   .voice-chip span, .voice-chip .vc-chev { display: none; }
   .voice-chip .vc-ic { display: block; width: 20px; height: 20px; }
@@ -1192,3 +1192,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   place-items: center; border-radius: 10px; color: var(--ink-3); -webkit-tap-highlight-color: transparent; }
 .pw-eye:hover, .pw-eye[aria-pressed="true"] { color: var(--hud-text); }
 .pw-eye:focus-visible { outline: 2px solid var(--hud); outline-offset: -2px; }
+
+/* round 25: menu folded = the text under the sphere without a box, one line for the user and one for Simon
+   (lines-1, as before); menu open = the box. Space between the input box and the open menu. */
+@media (max-width: 1199px) {
+  .os:not(.menu-folded) .composer { padding-bottom: 12px; }
+}
