@@ -1175,13 +1175,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   margin: calc(var(--ls) * -0.17) 0 calc(var(--ls) * -0.15); }
 .login-reactor > .reactor { inset: 0; }
 
-/* ============================================================ round 21: a bigger sphere on the main screen
-   The sphere may draw past its space (its canvas is 130% of the space's height and up to 130% of the screen
-   width), so the empty space around it disappears; it stays centred and keeps clear of the title. */
-.welcome .reactor-frame { margin-bottom: 0; }
-.welcome .reactor-frame > .reactor { inset: -15% auto; left: 50%; width: min(130vw, 640px); transform: translateX(-50%); }
-.welcome .reactor-stage { overflow: visible; }
-.core.welcome .core-body { overflow-x: clip; }
+/* (round 21's bigger sphere was "much too big" for the client: the sphere is the sample's size again,
+   min(96vw, 480px), the same with the bottom menu folded or open - see round 18) */
 
 
 /* password fields: an eye button inside the field shows or hides the password */
@@ -1197,4 +1192,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
    (lines-1, as before); menu open = the box. Space between the input box and the open menu. */
 @media (max-width: 1199px) {
   .os:not(.menu-folded) .composer { padding-bottom: 12px; }
+}
+
+/* round 26: the bottom menu when open is one surface: the area around the fold arrow has the menu's colour */
+@media (max-width: 1199px) {
+  .os:not(.menu-folded) .menu-dock { background: var(--panel-solid); }
+  .os:not(.menu-folded) .menu-dock .tabbar { background: transparent; }
 }
