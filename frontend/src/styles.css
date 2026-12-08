@@ -1153,7 +1153,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 @media (max-width: 899px) {
   .topbar { align-items: center; }
   .topbar .lang-chip, .topbar .newchat-btn, .topbar .menu-btn { width: 40px; min-width: 40px; height: 40px; padding: 0; display: inline-grid; place-items: center; }
-  .topbar .lang-chip { font: 600 15px/1 var(--sans); letter-spacing: .04em; }
+  .topbar .lang-chip { font: 600 13px/1 var(--sans); letter-spacing: .05em; transform: translateY(0.6px); }
   .topbar .newchat-btn .icon, .topbar .menu-btn .icon { width: 22px; height: 22px; }
 }
 
@@ -1202,18 +1202,3 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .welcome .reactor-stage { overflow: visible; }
 .core.welcome .core-body { overflow-x: clip; }
 
-/* ============================================================ round 22: phone top bar on one line
-   The caps of DE (15 px Geist, 11 px tall) set the height. The chat icon is sized by its bubble (the tail
-   may hang below) and the menu icon by its three lines, and each is moved so its top and bottom meet the
-   top and bottom of the DE letters exactly. (Bubble: 13.6 of 24 units tall from 3.7; lines: 12.6 from 5.7.) */
-@media (max-width: 899px) {
-  .topbar .newchat-btn .icon { width: 19.4px; height: 19.4px; transform: translateY(0.54px); }
-  .topbar .menu-btn .icon { width: 20.95px; height: 20.95px; transform: translateY(-0.67px); }
-}
-
-/* round 23: the icon lines as thick as the strokes of the bold DE letters (they looked thinner, so smaller);
-   sizes and shifts recomputed so bubble and menu lines still span exactly the DE cap height */
-@media (max-width: 899px) {
-  .topbar .newchat-btn .icon { width: 14.09px; height: 14.09px; stroke-width: 2.6; transform: translateY(-0.5px); } /* tail included */
-  .topbar .menu-btn .icon { width: 18.48px; height: 18.48px; stroke-width: 2.8; transform: translateY(-0.36px); }
-}
