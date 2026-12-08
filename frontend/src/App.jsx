@@ -15,7 +15,7 @@ import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
-import { VoiceDebug } from './controls.jsx'
+import { PasswordInput, VoiceDebug } from './controls.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -109,7 +109,7 @@ function Login({ onDone, allowSignup }) {
       <form onSubmit={submit} className="login-form stack">
         <input placeholder={t('username')} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })}
                autoFocus autoCapitalize="none" autoComplete="username" aria-label={t('username')} />
-        <input type="password" placeholder={t('password')} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+        <PasswordInput placeholder={t('password')} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
                autoComplete="current-password" aria-label={t('password')} />
         <button className="btn primary" disabled={!form.username || !form.password || busy}>{t('signIn')}</button>
       </form>
@@ -148,8 +148,8 @@ function AccountForm({ mode, onDone, onSwitch }) {
       <form onSubmit={submit} className="login-form stack">
         <input placeholder={t('displayName')} value={form.display_name} onChange={set('display_name')} autoFocus aria-label={t('displayName')} />
         <input placeholder={t('username')} value={form.username} onChange={set('username')} autoCapitalize="none" autoComplete="username" aria-label={t('username')} />
-        <input type="password" placeholder={t('password')} value={form.password} onChange={set('password')} autoComplete="new-password" aria-label={t('password')} />
-        <input type="password" placeholder={t('passwordAgain')} value={form.again} onChange={set('again')} autoComplete="new-password" aria-label={t('passwordAgain')} />
+        <PasswordInput placeholder={t('password')} value={form.password} onChange={set('password')} autoComplete="new-password" aria-label={t('password')} />
+        <PasswordInput placeholder={t('passwordAgain')} value={form.again} onChange={set('again')} autoComplete="new-password" aria-label={t('passwordAgain')} />
         <button className="btn primary" disabled={!form.username || !form.password || busy}>{t('createAccount')}</button>
       </form>
       <p className="login-err" role="alert">{err}</p>

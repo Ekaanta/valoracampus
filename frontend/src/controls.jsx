@@ -60,3 +60,17 @@ export function VoiceDebug() {
     </div>
   )
 }
+
+/** A password field with an eye button that shows or hides what was typed. */
+export function PasswordInput(props) {
+  const [show, setShow] = useState(false)
+  const label = show ? t('hidePw') : t('showPw')
+  return (
+    <span className="pw-field">
+      <input {...props} type={show ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-label={label} title={label} aria-pressed={show}>
+        <Icon name={show ? 'eyeOff' : 'eye'} size={20} />
+      </button>
+    </span>
+  )
+}

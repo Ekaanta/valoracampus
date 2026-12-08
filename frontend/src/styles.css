@@ -1202,3 +1202,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .welcome .reactor-stage { overflow: visible; }
 .core.welcome .core-body { overflow-x: clip; }
 
+
+/* password fields: an eye button inside the field shows or hides the password */
+.pw-field { position: relative; display: flex; width: 100%; min-width: 0; }
+.pw-field > input { flex: 1; width: 100%; min-width: 0; padding-right: 50px; }
+.pw-field > input::-ms-reveal, .pw-field > input::-ms-clear { display: none; } /* Edge's own eye: ours instead */
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: min(40px, calc(100% - 4px)); display: grid;
+  place-items: center; border-radius: 10px; color: var(--ink-3); -webkit-tap-highlight-color: transparent; }
+.pw-eye:hover, .pw-eye[aria-pressed="true"] { color: var(--hud-text); }
+.pw-eye:focus-visible { outline: 2px solid var(--hud); outline-offset: -2px; }
