@@ -197,6 +197,9 @@ function Shell() {
   const [activity, setActivity] = useState([])
   const [voices, setVoices] = useState(null) // voice picker choices from the server
   const [orb, setOrb] = useState('idle') // shared with the telemetry panel
+  // phones and tablets: the bottom menu starts folded away every time Simon opens; the ^ arrow unfolds it
+  const [menuOpen, setMenuOpen] = useState(false)
+  const toggleMenu = () => setMenuOpen(!menuOpen)
   const [drawer, setDrawer] = useState(false) // the ≡ menu (phones)
   useEffect(() => {
     if (!drawer) return undefined
@@ -265,7 +268,7 @@ function Shell() {
   const free = !stats?.paid_answers
 
   return (
-    <div className={`os view-${view}`}>
+    <div className={`os view-${view}${menuOpen ? '' : ' menu-folded'}`}>
       <header className="topbar hud">
         <LangChip />
         <Wordmark />
@@ -359,7 +362,7 @@ function Shell() {
           {view === 'core' && (
             <ChatView convId={convId} setConvId={setConvId} onChanged={refreshAll} orb={orb} setOrb={setOrb} onNew={() => open(null)}
                       task={task} onTaskTaken={() => setTask(null)}
-                      voices={voices} me={me} />
+                      voices={voices} me={me} menuFolded={!menuOpen} />
           )}
           {view === 'memory' && <MemoryPanel onBack={back} onChanged={refreshDeck} />}
           {view === 'activity' && <ActivityPanel onBack={back} />}
@@ -390,15 +393,22 @@ function Shell() {
       </div>
 
       <VoiceDebug />
-      {/* phones and tablets: every page one tap away - always visible, icons only, no words */}
-      <nav className="iconbar" aria-label={t('menu')}>
-        {TABS.map(([k, label, icon]) => (
-          <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}
-                  aria-label={t(label)} title={t(label)} aria-current={view === k ? 'page' : undefined}>
-            <Icon name={icon} size={22} />
-          </button>
-        ))}
-      </nav>
+      <div className="menu-dock">
+        {menuOpen && ( /* page icons only, no words */
+          <nav className="tabbar" aria-label="Navigation">
+            {TABS.map(([k, label, icon]) => (
+              <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)} aria-current={view === k ? 'page' : undefined}
+                      aria-label={t(label)} title={t(label)}>
+                <Icon name={icon} size={20} />
+              </button>
+            ))}
+          </nav>
+        )}
+        <button className="menu-fold" onClick={toggleMenu} aria-expanded={menuOpen} aria-label={menuOpen ? t('menuHide') : t('menuShow')}
+                title={menuOpen ? t('menuHide') : t('menuShow')}>
+          <Icon name={menuOpen ? 'chevDown' : 'chevUp'} size={16} />
+        </button>
+      </div>
     </div>
   )
 }
@@ -427,7 +437,7 @@ function greeting() {
 const timeOf = (m) => new Date(m.created_at || m.at || Date.now()).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 const toolLabel = (name) => (t(`t_${name}`) === `t_${name}` ? name : t(`t_${name}`))
 
-function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, task, onTaskTaken }) {
+function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me, menuFolded, task, onTaskTaken }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
