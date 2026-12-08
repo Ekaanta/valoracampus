@@ -1232,3 +1232,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .keyboard .welcome .stage-text { display: none; }
 .keyboard .welcome .reactor-frame { flex: 1 1 auto; min-height: 0; height: auto; }
 .keyboard .welcome .reactor-frame > .reactor { inset: 0; left: 0; top: 0; width: auto; height: auto; transform: none; }
+
+/* the VOICE (speaker) button looks like all the other round buttons: no ring, same fill as the text box */
+.voice-chip, .voice-chip:hover { border-color: transparent; background: color-mix(in srgb, var(--ink) 8%, transparent); }
