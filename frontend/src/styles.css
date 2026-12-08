@@ -1207,14 +1207,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* the client's "perfect" screenshot: the sphere's canvas is the full screen width (its ring 60% of the width),
    whatever is around it; its glow may reach behind the top bar and the title. Fixed once (--vh0), so the
    sphere never changes size. On short phones it gets only as small as needed to stay clear of the title. */
-.core.welcome { --sphere: clamp(140px, min(100vw, 480px, calc((var(--vh0) - 430px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 0.58)), 480px); }
-/* sized for the state Simon opens in (menu folded); with the menu open on a short screen the sphere keeps its
-   size and the area above the input box scrolls a little instead (nothing overlaps) */
-.os:not(.menu-folded) .core.welcome .core-body { overflow-y: auto; overflow-x: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+.core.welcome { --sphere: clamp(140px, min(100vw, 480px, calc((var(--vh0) - var(--sphere-room, 460px) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 0.58)), 480px); }
+
 .welcome .reactor-frame { flex: 1 1 auto; height: auto; max-height: none; min-height: calc(var(--sphere) * 0.58 + 40px); margin-bottom: 0; }
 .welcome .reactor-frame > .reactor { inset: auto; top: 50%; left: 50%; width: var(--sphere); height: var(--sphere); transform: translate(-50%, -50%); }
-.core.welcome .core-body, .welcome .reactor-stage { overflow: visible; }
+/* the area above the input box never spills over the input box (keyboard open, short screens): it clips/scrolls */
+.core.welcome .core-body { overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+.welcome .reactor-stage { overflow: visible; justify-content: flex-start; flex: 1 0 auto; }
 .topbar { position: relative; z-index: 6; } /* above the sphere's glow: DE and the icons stay tappable */
 
 /* the text under the sphere: no border; with the menu open its background is the tint of the round buttons */
@@ -1226,6 +1226,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .live .scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
 .live .thread { padding-bottom: 28px; }
-/* menu open: the content starts at the top (centred content that does not fit would slide under the top bar) */
-.os:not(.menu-folded) .core.welcome .core-body { display: flex; flex-direction: column; }
-.os:not(.menu-folded) .welcome .reactor-stage { justify-content: flex-start; flex: 1 0 auto; }
+
