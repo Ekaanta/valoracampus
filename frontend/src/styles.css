@@ -1252,13 +1252,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .composer .cbtn.cam:hover, .composer .cbtn.mode:hover, .composer .send:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .composer .cbtn.cam.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
-/* the client's background: a little lighter in the middle, black at the edges */
-:root[data-theme="dark"] { --bg: #060911; }
-:root[data-theme="dark"] body {
-  background: linear-gradient(90deg, #000000 0%, #03050a 12%, #060911 24%, #090c17 36%, #0a0e1b 47%,
-    #0a0e1b 53%, #090c17 64%, #060911 76%, #03050a 88%, #000000 100%);
-  background-attachment: fixed;
+/* the client's background: a little lighter in the middle, darker towards the edges (soft, never black);
+   on the page itself (html), so it also runs behind the phone's status bar without a seam */
+:root[data-theme="dark"] { --bg: #070a13; }
+:root[data-theme="dark"] {
+  background: linear-gradient(90deg, #04060d 0%, #060912 14%, #080c17 30%, #0a0e1b 44%, #0b0f1d 50%,
+    #0a0e1b 56%, #080c17 70%, #060912 86%, #04060d 100%) fixed;
+  background-color: #070a13;
 }
+:root[data-theme="dark"] body { background: transparent; }
 
 /* text mode: everything can be selected and copied; the arrow brings the latest message back */
 .thread, .thread .prose, .thread .msg-user p { -webkit-user-select: text; user-select: text; }
