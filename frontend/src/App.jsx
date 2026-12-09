@@ -651,7 +651,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           speaker?.push(ev.text)
           patchLast((m) => ({ ...m, status: null, content: m.content + ev.text }))
         }
-        else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
+        else if (ev.type === 'route') speaker?.route(ev.route, ev.kind) // the quick check: small talk gets no phrase
+        else if (ev.type === 'tool') {
+          if (ev.status === 'running') speaker?.task(ev.kind)
+          patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
+        }
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
         else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once

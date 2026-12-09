@@ -205,7 +205,7 @@ export function duck(on) {
 
 /** Everything Simon might be heard saying right now: the short phrases and what he has said of his answer. */
 export function fillerTexts() {
-  return [...FILLERS.de, ...FILLERS.en]
+  return [FILLERS.de, FILLERS.en].flatMap((byKind) => Object.values(byKind).flat())
 }
 
 // At most two voice requests at a time (Fish Audio's free tier allows five in parallel).
@@ -337,13 +337,43 @@ export async function ttsBuffer(text, lang) {
 
 /* Like ChatGPT, Simon says something at once ("Moment.") while the answer is still being worked out.
    The short phrases are spoken once per voice in advance and kept, so they play without any delay. */
+// The short phrase Simon says only when an answer takes longer than about a second, fitting the task
+// (the server's quick check names it at once, a tool the AI starts names it more exactly)
 const FILLERS = {
-  de: ['Moment.', 'Einen Augenblick.', 'Lass mich kurz schauen.', 'Ich schau mal nach.', 'Mal sehen.'],
-  en: ['One moment.', 'Let me check.', 'Let me see.', 'Just a second.'],
+  de: {
+    general: ['Moment.', 'Einen Augenblick.', 'Mal sehen.', 'Gute Frage, einen Moment.'],
+    weather: ['Ich schaue kurz nach dem Wetter.', 'Moment, ich hole die Wettervorhersage.', 'Ich prüfe kurz das Wetter.'],
+    price: ['Ich schaue mir die aktuellen Kurse an.', 'Moment, ich hole die aktuellen Preise.', 'Ich prüfe kurz den Kurs.'],
+    news: ['Ich schaue, was es Neues gibt.', 'Moment, ich hole die Nachrichten.'],
+    search: ['Ich schaue das kurz nach.', 'Moment, ich suche das heraus.', 'Ich recherchiere kurz.'],
+    image: ['Ich male das Bild, einen Moment.', 'Das Bild entsteht gerade.'],
+    video: ['Ich plane das Video.', 'Einen Moment, ich bereite das Video vor.'],
+    file: ['Ich erstelle die Datei.', 'Moment, ich schreibe die Datei.'],
+    document: ['Ich schaue im Dokument nach.', 'Moment, ich lese im Dokument nach.'],
+    route: ['Ich suche die beste Route.', 'Moment, ich schaue mir den Weg an.'],
+    calendar: ['Ich trage das ein.', 'Einen Moment, ich lege das an.'],
+    email: ['Ich schreibe die E-Mail.', 'Moment, ich entwerfe die Nachricht.'],
+    briefing: ['Ich stelle dein Briefing zusammen.', 'Moment, ich sammle alles für dich.'],
+  },
+  en: {
+    general: ['One moment.', 'Just a second.', 'Let me see.', 'Good question, one moment.'],
+    weather: ['Let me check the weather.', 'One moment, getting the forecast.', 'Checking the weather.'],
+    price: ['Let me check the latest prices.', 'One moment, getting the current rates.'],
+    news: ['Let me see what is new.', 'One moment, getting the news.'],
+    search: ['I will look that up.', 'Let me find that out.', 'Searching for that now.'],
+    image: ['I am painting the picture, one moment.', 'The picture is on its way.'],
+    video: ['I am planning the video.', 'One moment, preparing the video.'],
+    file: ['I am creating the file.', 'One moment, writing the file.'],
+    document: ['Let me look in the document.', 'One moment, reading the document.'],
+    route: ['Let me find the best route.', 'One moment, checking the way.'],
+    calendar: ['I will put that in.', 'One moment, setting that up.'],
+    email: ['I am writing the e-mail.', 'One moment, drafting the message.'],
+    briefing: ['Putting your briefing together.', 'One moment, gathering everything for you.'],
+  },
 }
-const FILLER_DELAY = 350 // ms: if the answer is not speaking by then, the short phrase plays first
-const fillerCache = new Map() // "lang|voice|speed" -> [AudioBuffer]
-let lastFiller = -1
+export const FILLER_DELAY = 1000 // ms after the question: only if no answer has started by then, a phrase plays
+const fillerCache = new Map() // "lang|voice|speed|text" -> Promise<AudioBuffer | null>
+const lastFiller = {}
 
 function fillerKey(lang) {
   const short = (lang || 'de').slice(0, 2)
@@ -351,17 +381,14 @@ function fillerKey(lang) {
   return `${short}|${p[short] || ''}|${p.speed || ''}`
 }
 
-/** Speaks the short phrases once for the current voice and keeps them (call when a conversation starts). */
-export async function prepareFillers(lang) {
-  if (!ctx) return
+/** One short phrase spoken in the current voice (kept, so it is ready at once the next time). */
+function fillerAudio(lang, text) {
   const short = (lang || 'de').slice(0, 2)
-  const key = fillerKey(lang)
-  if (fillerCache.has(key)) return
-  fillerCache.set(key, []) // loading
-  const prefs = voicePrefs()
-  const out = []
-  for (const text of FILLERS[short] || FILLERS.de) {
-    try {
+  const key = `${fillerKey(lang)}|${text}`
+  if (!fillerCache.has(key)) {
+    const prefs = voicePrefs()
+    fillerCache.set(key, (async () => {
+      if (!ctx) return null
       const res = await ttsFetch(text, short, prefs[short], prefs.speed)
       if ((res.headers.get('Content-Type') || '').includes('audio/pcm')) {
         const rate = Number(res.headers.get('X-Sample-Rate')) || 24000
@@ -372,20 +399,29 @@ export async function prepareFillers(lang) {
         for (let i = 0; i < n; i++) f[i] = view.getInt16(i * 2, true) / 32768
         const buf = ctx.createBuffer(1, Math.max(1, n), rate)
         buf.copyToChannel(f, 0)
-        out.push(buf)
-      } else out.push(await ctx.decodeAudioData(await res.arrayBuffer()))
-    } catch { /* this phrase is skipped */ }
+        return buf
+      }
+      return ctx.decodeAudioData(await res.arrayBuffer())
+    })().catch(() => { fillerCache.delete(key); return null }))
   }
-  fillerCache.set(key, out)
+  return fillerCache.get(key)
 }
 
-function pickFiller(lang) {
-  const list = fillerCache.get(fillerKey(lang))
-  if (!list?.length) return null
+/** A phrase for this kind of task, never the same twice in a row. */
+function pickFillerText(lang, kind) {
+  const byKind = FILLERS[(lang || 'de').slice(0, 2)] || FILLERS.de
+  const list = byKind[kind] || byKind.general
   let i = Math.floor(Math.random() * list.length)
-  if (list.length > 1 && i === lastFiller) i = (i + 1) % list.length
-  lastFiller = i
+  if (list.length > 1 && i === lastFiller[kind]) i = (i + 1) % list.length
+  lastFiller[kind] = i
   return list[i]
+}
+
+/** Speaks the general short phrases once for the current voice (call when a conversation starts). */
+export async function prepareFillers(lang) {
+  if (!ctx) return
+  const byKind = FILLERS[(lang || 'de').slice(0, 2)] || FILLERS.de
+  for (const text of byKind.general) await fillerAudio(lang, text)
 }
 
 /**
@@ -393,7 +429,7 @@ function pickFiller(lang) {
  * `done` resolves when everything has been spoken (or stop() was called; then `stopped` is true).
  * onStart() fires when the first word becomes audible, onSentence(text) for every piece spoken.
  */
-export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}) {
+export function createSpeaker(lang, { onStart, onSentence, filler = false, onFiller } = {}) {
   stopSpeaking()
   const queue = []
   let pending = ''
@@ -403,6 +439,9 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}
   let spoke = false // the answer itself has started (its first piece is kept short until then)
   let fillerDone = Promise.resolve()
   let fillerTimer = 0
+  let fillerKind = 'general' // what kind of task this is (weather, search ...): the phrase fits it
+  let fillerText = '' // the phrase chosen for it (its audio is fetched at once, so it is ready in time)
+  let answering = false // the answer's text has begun to arrive: no phrase any more
   let finished = false
   let stopCurrent = null
   let resolveDone
@@ -411,6 +450,7 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}
     done: new Promise((r) => { resolveDone = r }),
     push(text) {
       if (speaker.stopped || ended || !text) return
+      if (!answering && text.trim()) { answering = true; clearTimeout(fillerTimer) } // the answer is coming
       pending += text
       let end
       // The first piece is short so Simon starts quickly. Later pieces hold two or three sentences,
@@ -427,6 +467,18 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}
       if (pending.trim()) enqueue(pending)
       pending = ''
       if (!running) queue.length ? run() : finish()
+    },
+    /** The quick check: "direct" = small talk, never a phrase; otherwise the kind of task. */
+    route(route, kind) {
+      if (route === 'direct') { filler = false; clearTimeout(fillerTimer); return }
+      speaker.task(kind)
+    },
+    /** The kind of task is known (or more exact, from the tool the AI uses): the phrase will fit it. */
+    task(kind) {
+      if (!filler || started || answering || !kind || (kind === fillerKind && fillerText)) return
+      fillerKind = kind
+      fillerText = pickFillerText(lang, kind)
+      fillerAudio(lang, fillerText) // fetched now, ready when the second is over
     },
     stop() {
       if (speaker.stopped) return
@@ -496,12 +548,16 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false } = {}
     resolveDone()
   }
 
-  if (filler) { // nothing audible yet after a moment: say "Moment." while the answer is worked out
-    fillerTimer = setTimeout(() => {
-      const buf = pickFiller(lang)
-      if (!buf || speaker.stopped || started) return
+  if (filler) { // no answer after a second: a short phrase that fits the task, while the answer is worked out
+    fillerTimer = setTimeout(async () => {
+      if (!filler || speaker.stopped || started || answering) return
+      const text = fillerText || pickFillerText(lang, fillerKind)
+      const buf = await fillerAudio(lang, text)
+      if (!buf || !filler || speaker.stopped || started || answering) return // the answer came meanwhile
       started = true
       onStart?.()
+      onFiller?.(text)
+      vlog(`no answer after ${FILLER_DELAY} ms: "${text}"`)
       fillerDone = playBuffer(buf, (fn) => { stopCurrent = fn })
     }, FILLER_DELAY)
   }
