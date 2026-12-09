@@ -1140,7 +1140,6 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const inTopBar = phone && !(empty || voiceMode)
   const miniStatus = (
     <div className="mini-status">
-      <button className="mini-sphere" onClick={micClick} aria-label={hint} title={hint}><Sphere state={orb} /></button>
       <div className="states" role="status" aria-label={t(`s_${orb}`)}><span className={`on ${orb}`}>{t(`s_${orb}`)}</span></div>
     </div>
   )
@@ -1421,17 +1420,22 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
     simon = windowFrom(all, all.length - Math.floor(perLine * lines * 0.85))
   }
   const pending = lastAi?.cards?.some((c) => c.type === 'approval' && c.action?.status === 'pending')
-  const hasCard = pending || lastAi?.cards?.some((c) => c.type !== 'image' && c.type !== 'video') // shown above, in the sphere's place
+  const cards = (lastAi?.cards || []).filter((c) => c.type !== 'image' && c.type !== 'video') // those are shown above
+  // something to look at in the text mode (a chart, a file, an approval ...): once Simon has finished speaking,
+  // his line asks whether to see it, with a bold link that opens the text mode
+  const kind = pending ? 'Approval' : cards.some((c) => c.type === 'chart') ? 'Chart'
+    : cards.some((c) => c.type === 'file') ? 'File' : cards.length ? 'Other' : ''
+  const offer = kind && orb !== 'speaking' && orb !== 'thinking' && !lastAi?.error && !interim
   return (
     <div ref={box} className={`voice-strip lines-${lines}${greet && !lastUser ? ' greet' : ''}`} aria-live="polite">
       <p className={interim ? 'vs-user live' : 'vs-user'}>{interim || lastUser?.content || ' '}</p>
-      <p className="vs-simon">{simon || hint}</p>
-      {hasCard && (
-        <button className={pending ? 'vs-card pending' : 'vs-card'} onClick={onOpenText}
-                aria-label={pending ? t('approvalInText') : t('cardInText')} title={pending ? t('approvalInText') : t('cardInText')}>
-          <Icon name={pending ? 'warn' : 'expand'} size={15} />
-        </button>
-      )}
+      {offer ? (
+        <p className="vs-simon vs-offer">
+          {t(`see${kind}Before`)}
+          <button type="button" className={pending ? 'vs-link pending' : 'vs-link'} onClick={onOpenText}>{t(`see${kind}`)}</button>
+          {t(`see${kind}After`)}
+        </p>
+      ) : <p className="vs-simon">{simon || hint}</p>}
     </div>
   )
 }
