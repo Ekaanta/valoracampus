@@ -8,6 +8,7 @@ Every failover is written to the activity log.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,14 @@ from .db import log_activity
 COOLDOWN_SECONDS = 60
 GONE_SECONDS = 6 * 3600  # a model the provider does not offer (404 / decommissioned) is skipped for hours
 MAX_WAIT = 20  # a rate limit that resets within this many seconds is waited out once instead of failing
+LOCKED_SECONDS = 1800  # a key that is refused (401/403: wrong, blocked or suspended) is skipped for half an hour
+FIRST_BYTE = 18  # seconds a provider may take to start answering before the next one is tried
+
+
+def estimate_tokens(messages: list[dict], tools: list | None = None) -> int:
+    """Rough size of a request in tokens (about 3.5 characters each), to skip models whose limit it exceeds."""
+    return int(len(json.dumps(messages, ensure_ascii=False, default=str)) / 3.5
+               + (len(json.dumps(tools)) / 4 if tools else 0))
 
 
 @dataclass
@@ -45,6 +54,7 @@ class Provider:
     last_error: str = ""
     last_ok_at: float = 0.0
     cooldown_until: float = 0.0
+    max_tokens: int = 0  # the largest request this model accepts on its free plan (learned from a 413), 0 = unknown
     _client: OpenAI | None = field(default=None, repr=False)
 
     def client(self) -> OpenAI:
@@ -106,6 +116,20 @@ def _gone(err: Exception) -> bool:
     """The model does not exist (any more) at this provider."""
     text = str(err).lower()
     return getattr(err, "status_code", None) == 404 or "decommissioned" in text or "model_not_found" in text
+
+
+def _locked(err: Exception) -> bool:
+    """The key is refused (wrong, blocked or the account suspended): trying again soon does not help."""
+    return getattr(err, "status_code", None) in (401, 403)
+
+
+def _too_large(err: Exception) -> int | None:
+    """The request is larger than this model's free limit (Groq: 413 "Limit 8000, Requested 9512"): the limit."""
+    text = str(err)
+    if getattr(err, "status_code", None) != 413 and "request too large" not in text.lower():
+        return None
+    m = re.search(r"Limit (\d+)", text)
+    return int(m.group(1)) if m else 6000
 
 
 def _short(err: Exception) -> str:
@@ -219,11 +243,14 @@ class LLMRouter:
         return p.key not in self._off
 
     # -- helpers -------------------------------------------------------------
-    def _candidates(self, allow_paid: bool, light: bool = False) -> list[Provider]:
+    def _candidates(self, allow_paid: bool, light: bool = False, size: int = 0) -> list[Provider]:
         now = time.time()
         free = sorted(self.free, key=lambda p: not p.light) if light else self.free
+        # a model whose free limit is smaller than this request would only refuse it: try it last
+        fits = [p for p in free if not (p.max_tokens and size > p.max_tokens * 0.95)]
+        free = fits + [p for p in free if p not in fits]
         ready = [p for p in free if p.cooldown_until <= now]
-        cooling = [p for p in free if p.cooldown_until > now]
+        cooling = [p for p in free if now < p.cooldown_until < now + LOCKED_SECONDS / 2]  # a refused key is left out
         order = ready + cooling  # cooling providers are still tried as a last free resort
         if allow_paid or self._paid_auto:
             paid = self.paid_list
@@ -239,8 +266,15 @@ class LLMRouter:
     def _fail(self, p: Provider, err: Exception, wait: float | None = None) -> None:
         p.fail_count += 1
         p.last_error = _short(err)
+        limit = _too_large(err)
+        if limit:  # only this request was too big for it: smaller ones still go to it, without a pause
+            p.max_tokens = limit
+            log_activity("llm_failover", f"{p.name}: request larger than its free limit, switching provider",
+                         {"error": p.last_error})
+            return
         # a rate-limited provider is ready again as soon as its limit resets
-        p.cooldown_until = time.time() + (wait if wait is not None else GONE_SECONDS if _gone(err) else COOLDOWN_SECONDS)
+        p.cooldown_until = time.time() + (wait if wait is not None else GONE_SECONDS if _gone(err)
+                                          else LOCKED_SECONDS if _locked(err) else COOLDOWN_SECONDS)
         log_activity("llm_failover", f"{p.name} failed, switching provider", {"error": p.last_error})
 
     def _exhausted(self, errors: list[str], allow_paid: bool, limited: list | None = None):
@@ -264,7 +298,7 @@ class LLMRouter:
         """light=True: small models first (background work), so the main model keeps its free quota."""
         errors: list[str] = []
         limited: list[tuple[float, Provider]] = []
-        for p in self._candidates(allow_paid, light):
+        for p in self._candidates(allow_paid, light, estimate_tokens(messages, tools)):
             try:
                 resp = p.client().chat.completions.create(**self._args(p, messages, tools, **kw))
                 self._ok(p)
@@ -277,33 +311,43 @@ class LLMRouter:
                     limited.append((wait, p))
         self._exhausted(errors, allow_paid, limited)
 
-    def stream(self, messages: list[dict], tools: list | None = None, allow_paid: bool = False) -> Iterator[tuple[str, Any]]:
+    def stream(self, messages: list[dict], tools: list | None = None, allow_paid: bool = False,
+               deadline: float | None = None) -> Iterator[tuple[str, Any]]:
         """Yields ("trying", Provider) and ("failover", Provider) progress items,
         ("provider", Provider) once a provider answers, then ("chunk", chunk) items.
 
         Failover happens only before the first chunk arrives; after that the
         answer is already reaching the user.
+        deadline: the time by which an answer must have started (the server stops a request after 60 s);
+        when it is near, the app is told to try again in a moment instead of the request being cut off.
         """
         errors: list[str] = []
         limited: list[tuple[float, Provider]] = []
-        for p in self._candidates(allow_paid):
+        for p in self._candidates(allow_paid, size=estimate_tokens(messages, tools)):
+            left = (deadline - time.time()) if deadline else None
+            if left is not None and left < 4:
+                raise AllProvidersFailed(" | ".join(errors) or "out of time", retry_after=1)
             yield "trying", p
-            if (yield from self._stream_one(p, messages, tools, errors, limited)):
+            if (yield from self._stream_one(p, messages, tools, errors, limited, left)):
                 return
         # Every provider failed. If the only problem was a short rate limit, wait it out once.
         if limited and len(limited) == len(errors):
             wait, p = min(limited, key=lambda x: x[0])
-            if wait <= MAX_WAIT:
+            left = (deadline - time.time()) if deadline else None
+            if wait <= MAX_WAIT and (left is None or left > wait + 8):
                 yield "waiting", (p, wait)
                 time.sleep(wait + 0.5)
-                if (yield from self._stream_one(p, messages, tools, errors, limited)):
+                if (yield from self._stream_one(p, messages, tools, errors, limited,
+                                                (deadline - time.time()) if deadline else None)):
                     return
         self._exhausted(errors, allow_paid, limited)
 
-    def _stream_one(self, p: Provider, messages, tools, errors: list, limited: list):
+    def _stream_one(self, p: Provider, messages, tools, errors: list, limited: list, left: float | None = None):
         """Streams one provider; returns True when it answered, False after recording the failure."""
+        # the first byte must come soon: a hanging provider must not use up the whole request
+        wait = min(p.timeout if p.custom else min(p.timeout, FIRST_BYTE), max(4.0, (left or 999) - 2))
         try:
-            stream = p.client().chat.completions.create(**self._args(p, messages, tools, stream=True))
+            stream = p.client().chat.completions.create(**self._args(p, messages, tools, stream=True), timeout=wait)
             iterator = iter(stream)
             first = next(iterator)
         except StopIteration:

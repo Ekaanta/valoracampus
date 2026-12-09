@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from typing import Iterator
 from zoneinfo import ZoneInfo
@@ -15,9 +16,11 @@ from .llm import AllProvidersFailed, PaidApprovalRequired, router
 from .tools import ToolContext, call_tool, schemas
 
 MAX_STEPS = 6
-HISTORY = 14  # messages of the conversation sent with each request; older ones live on as a summary
-OLD_MESSAGE_CHARS = 900  # long earlier answers are shortened in that history
-HISTORY_CHARS = 12000  # all earlier messages together (keeps every request small, so the free limits last for hours)
+HISTORY = 24  # messages of the conversation sent with each request; older ones live on as a summary
+OLD_MESSAGE_CHARS = 1500  # long earlier answers are shortened in that history
+HISTORY_CHARS = 16000  # all earlier messages together (keeps every request small, so the free limits last for hours)
+DOC_PASSAGES_CHARS = 6000  # passages from the chat's documents that fit the current question
+TURN_SECONDS = 47  # the server stops a request after 60 s: by then the answer must have started
 
 SYSTEM = """You are {name}, the personal AI assistant of your user, in the spirit of J.A.R.V.I.S.:
 calm, competent, warm, a little witty, always loyal and honest.
@@ -40,6 +43,11 @@ Rules:
 - Money, purchases, trades, bids, publishing, deleting or any irreversible step: only PREPARE it with
   the matching tool. It waits for the user's explicit confirmation. Never claim it was executed unless
   a tool result says so. Pending actions awaiting confirmation: {pending}
+- Documents the user attached are stored COMPLETELY, however long. Answer from them, and when something
+  may be in a part you have not seen, look it up with read_document (query, page or part) instead of guessing
+  or saying you only know part of it. To give a document's full text, read and reproduce it part by part.
+- Files to download (letters, reports, lists, tables, code, any document): create them with create_file
+  (pdf, docx, txt, md, csv, html, json); the user gets a download button.
 - You can create pictures (create_image) and you can see pictures the user attaches: their content reaches
   you as a description written by a vision model. Answer about them naturally. Never identify real people
   by their face; you may describe what people look like and do.
@@ -159,11 +167,55 @@ def _wiki_note(user_id: int | None) -> str:
     return f"\nYour knowledge wiki for this user (page: summary):\n{index}\n" if index else ""
 
 
-def _history(conversation_id: int, user_id: int | None = None) -> list[dict]:
+def _chat_documents(conversation_id: int, user_id: int | None) -> list:
+    """Every document attached anywhere in this conversation (newest first), so none is forgotten."""
+    with SessionLocal() as s:
+        metas = s.scalars(select(Message.meta).where(Message.conversation_id == conversation_id,
+                                                     Message.role == "user", Message.meta.is_not(None))
+                          .order_by(Message.id.desc())).all()
+        ids = []
+        for meta in metas:
+            for f in (meta or {}).get("files") or []:
+                if f.get("id") not in ids and f.get("kind") != "image":
+                    ids.append(f.get("id"))
+        if not ids:
+            return []
+        found = s.scalars(select(Attachment).where(Attachment.id.in_(ids[:12]), Attachment.user_id == user_id)).all()
+    return sorted(found, key=lambda f: ids.index(f.id))
+
+
+def _documents_note(docs: list) -> str:
+    if not docs:
+        return ""
+    lines = "\n".join(f"- file id {f.id}: {f.name} ({files.describe(f.text or '')})" for f in docs)
+    return ("\n\nDocuments attached in this conversation (stored completely; read any of them with "
+            f"read_document):\n{lines}")
+
+
+def _passages(docs: list, question: str, skip: set) -> str:
+    """Passages of the chat's earlier documents that fit the current question (so follow-ups work)."""
+    out, used = [], 0
+    for f in docs:
+        if f.id in skip or not f.text:
+            continue
+        for x in files.search(f.text, question, limit=2):
+            if used + len(x["text"]) > DOC_PASSAGES_CHARS:
+                break
+            where = f"part {x['part']}" + (f", page {x['page']}" if x["page"] else "")
+            out.append(f"[From {f.name} (file id {f.id}), {where}]\n{x['text']}")
+            used += len(x["text"])
+    if not out:
+        return ""
+    return ("\n\n[Passages from documents attached earlier in this conversation that may fit this question; "
+            "use read_document for more]\n" + "\n\n".join(out))
+
+
+def _history(conversation_id: int, user_id: int | None = None, docs: list | None = None) -> list[dict]:
     with SessionLocal() as s:
         rows = s.scalars(select(Message).where(Message.conversation_id == conversation_id)
                          .order_by(Message.id.desc()).limit(HISTORY)).all()
     rows = list(reversed(rows))
+    question = rows[-1].content if rows and rows[-1].role == "user" else ""
     # the files of the latest message that has some are sent along (follow-up questions about them work);
     # earlier files are only named
     with_files = [m for m in rows if m.role == "user" and (m.meta or {}).get("files")]
@@ -177,9 +229,12 @@ def _history(conversation_id: int, user_id: int | None = None) -> list[dict]:
             ids = [f["id"] for f in named]
             with SessionLocal() as s:
                 found = s.scalars(select(Attachment).where(Attachment.id.in_(ids), Attachment.user_id == user_id)).all()
-            text += files.context_block(sorted(found, key=lambda f: ids.index(f.id)))
+            text += files.context_block(sorted(found, key=lambda f: ids.index(f.id)), question=question)
         elif named:
             text += "\n[Attached earlier: " + ", ".join(f["name"] for f in named) + "]"
+        if i == len(rows) - 1 and m.role == "user" and docs and question:
+            shown = {f["id"] for f in named} if named and with_files and m is with_files[-1] else set()
+            text += _passages(docs, question, shown)
         out.append({"role": m.role, "content": text})
     # the oldest messages go first when the history is long (they are in the summary already)
     while len(out) > 2 and sum(len(m["content"]) for m in out[:-1]) > HISTORY_CHARS:
@@ -215,7 +270,7 @@ def update_summary(conversation_id: int, lang: str) -> None:
                                                 Message.id < oldest_kept, Message.id > (conv.summary_upto or 0))
                           .order_by(Message.id)).all()
         old = conv.summary or "(none yet)"
-    if len(fresh) < 6 and conv.summary_upto:  # summarise in batches, not after every message
+    if len(fresh) < 4 and conv.summary_upto:  # summarise in batches, not after every message
         return
     if not fresh:
         return
@@ -287,9 +342,11 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
         user_text = last.content if last else ""
         question_id = last.id if last else None
 
+    deadline = time.time() + TURN_SECONDS
+    docs = _chat_documents(conversation_id, user_id)
     system = (_system_prompt(lang, spoken, user_id, user_name, username) + _summary_note(conversation_id)
-              + _interrupted_note(interrupted))
-    messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id)
+              + _documents_note(docs) + _interrupted_note(interrupted))
+    messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id, docs)
     ctx = ToolContext(conversation_id=conversation_id, user_message=user_text, turn_started_at=turn_started,
                       language=lang, user_id=user_id)
     answer, cards, provider = "", [], None
@@ -298,7 +355,7 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
         for _ in range(MAX_STEPS):
             text_parts: list[str] = []
             calls: dict[int, dict] = {}
-            for kind, item in router.stream(messages, tools=schemas(), allow_paid=allow_paid):
+            for kind, item in router.stream(messages, tools=schemas(), allow_paid=allow_paid, deadline=deadline):
                 if kind == "trying":
                     yield {"type": "status", "text": say["trying"].format(name=item.name)}
                     continue
@@ -349,8 +406,9 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
                         cards.append(card)
                     yield card
                 yield {"type": "tool", "name": name, "status": "error" if "error" in result else "done"}
+                limit = 14000 if name == "read_document" else 5000  # a document part must arrive whole
                 messages.append({"role": "tool", "tool_call_id": tc["id"],
-                                 "content": json.dumps(result, ensure_ascii=False, default=str)[:5000]})
+                                 "content": json.dumps(result, ensure_ascii=False, default=str)[:limit]})
             if answer and not answer.endswith((" ", "\n")):
                 answer += "\n\n"
                 yield {"type": "token", "text": "\n\n"}
@@ -360,6 +418,12 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
         return
     except AllProvidersFailed as err:
         log_activity("llm_error", str(err), user_id=user_id)  # the technical details stay in the log
+        if answer.strip():  # the answer had already begun (a later step failed): keep what the user has
+            msg_id = save_message(conversation_id, "assistant", answer.strip(),
+                                  provider=provider.name if provider else None,
+                                  model=provider.model if provider else None, meta={"cards": cards} if cards else None)
+            yield {"type": "done", "message_id": msg_id, "conversation_id": conversation_id}
+            return
         if err.retry_after is not None:
             wait = max(1, round(err.retry_after) + 1)
             yield {"type": "error", "message": say["limit"].format(s=wait), "retry_after": wait, "retryable": True}

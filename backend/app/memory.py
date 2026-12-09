@@ -59,7 +59,14 @@ def memory_block(user_id: int | None = None) -> str:
     rows = recent_memories(user_id=user_id)
     if not rows:
         return "(nothing stored yet - learn about the user as you talk)"
-    return "\n".join(f"- [{m.id}] {m.content} ({m.category})" for m in rows)
+    lines, used = [], 0
+    for m in reversed(rows):  # the newest first, up to a size that keeps every request small
+        line = f"- [{m.id}] {m.content} ({m.category})"
+        if used + len(line) > 7000:
+            break
+        lines.append(line)
+        used += len(line)
+    return "\n".join(reversed(lines))
 
 
 def add_memory(content: str, category: str = "other", source: str = "user", user_id: int | None = None) -> Memory:

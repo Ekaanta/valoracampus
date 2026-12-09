@@ -447,6 +447,88 @@ def _create_image(args: dict, ctx: ToolContext) -> dict:
             "note": "The picture is already visible to the user. Briefly say what you made; do not describe a link."}
 
 
+@tool("read_document",
+      "Read a document the user attached, of any length: its WHOLE text is stored, also of long PDFs. "
+      "query = find the passages about something (names, numbers, a topic, a question); page = read pages of a "
+      "PDF; part = read the document in order, part 1, 2, 3 ... (to give the complete text or to go through all "
+      "of it). Use it whenever the answer may be in a part of the document you have not seen yet.",
+      {"file_id": {"type": "integer", "description": "the file id from [Attached document: ... (file id N)]"},
+       "query": {"type": "string", "description": "what to look for"},
+       "page": {"type": "integer", "description": "first page to read (PDF)"},
+       "pages": {"type": "integer", "description": "how many pages from there, 1 to 4 (default 2)"},
+       "part": {"type": "integer", "description": "part number to read in order (1 = beginning)"}},
+      ["file_id"])
+def _read_document(args: dict, ctx: ToolContext) -> dict:
+    from . import files
+    from .db import Attachment
+    try:
+        fid = int(args.get("file_id") or 0)
+    except (TypeError, ValueError):
+        fid = 0
+    with SessionLocal() as s:
+        f = s.get(Attachment, fid) if fid else None
+        if not f or f.user_id != ctx.user_id:
+            recent = s.scalars(select(Attachment).where(Attachment.user_id == ctx.user_id)
+                               .order_by(Attachment.id.desc()).limit(12)).all()
+            return {"error": "No such document of this user.",
+                    "documents": [{"file_id": a.id, "name": a.name} for a in recent]}
+        name, text = f.name, f.text or ""
+    if not text:
+        return {"error": f"The text of {name} could not be read."}
+    info = {"name": name, "file_id": fid, "size": files.describe(text),
+            "parts": files.part_count(text), "pages": files.pages(text) or None}
+    if args.get("page"):
+        count = max(1, min(4, int(args.get("pages") or 2)))
+        got = files.page(text, int(args["page"]), count)
+        if got:
+            return {**info, "page": int(args["page"]), "text": got[:12000]}
+    if args.get("query"):
+        found = files.search(text, str(args["query"]), limit=4)
+        if found:
+            return {**info, "query": args["query"], "passages": found,
+                    "note": "These are the best matching passages; read more with page or part if needed."}
+        return {**info, "query": args["query"], "passages": [],
+                "note": "No passage contains these words. Try other words (synonyms, the other language) or read "
+                        "the document part by part."}
+    n = int(args.get("part") or 1)
+    return {**info, "part": max(1, min(n, info["parts"])), "text": files.part(text, n),
+            "note": f"Part {max(1, min(n, info['parts']))} of {info['parts']}. When giving the complete text, "
+                    f"reproduce it exactly and continue with the next part."}
+
+
+@tool("create_file",
+      "Create a file the user can download and keep: a document, letter, report, list, table, notes, code or "
+      "web page. Formats: pdf, docx (Word), txt, md, csv (tables for Excel), html, json. Write the COMPLETE "
+      "content yourself. For pdf and docx use simple Markdown: # heading, ## subheading, - bullet, 1. numbered, "
+      "**bold**, a blank line between paragraphs. The file appears in the chat with a download button and is kept "
+      "in My files.",
+      {"name": {"type": "string", "description": "file name without extension, in the user's language"},
+       "format": {"type": "string", "enum": ["pdf", "docx", "txt", "md", "csv", "html", "json"]},
+       "content": {"type": "string", "description": "the complete content of the file"}},
+      ["name", "format", "content"])
+def _create_file(args: dict, ctx: ToolContext) -> dict:
+    import secrets
+
+    from . import makefiles
+    from .db import Picture
+    fmt = str(args.get("format") or "txt").lower().lstrip(".")
+    fmt = fmt if fmt in makefiles.FORMATS else "txt"
+    content = str(args.get("content") or "").strip()
+    if not content:
+        return {"error": "Write the content of the file in content."}
+    name = makefiles.safe_name(str(args.get("name") or ""), fmt)
+    data, mime = makefiles.render(content, fmt, name.rsplit(".", 1)[0])
+    key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=key, user_id=ctx.user_id, prompt=content[:2000], mime=mime, name=name, data=data))
+        s.commit()
+    ctx.ui.append({"type": "file", "url": f"/api/media/{key}", "name": name, "format": fmt, "size": len(data)})
+    log_activity("file_created", f"File created: {name}", {"size": len(data)}, user_id=ctx.user_id)
+    return {"shown_to_user": True, "name": name,
+            "note": "The file is ready: the user sees it with a download button. Say so in one short sentence; "
+                    "do not repeat its content."}
+
+
 @tool("create_video",
       "Produce a short AI video with a spoken voice-over and subtitles (a reel, clip, advertisement, story or "
       "explainer). The app makes one AI picture per scene, turns each picture into a real AI video clip (moving "

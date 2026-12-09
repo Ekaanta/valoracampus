@@ -76,14 +76,15 @@ export function setVoicePrefs(patch) {
 }
 
 /**
- * Talking over Simon: he stops as soon as the user talks. Off by default on phones and tablets: their
+ * Talking over Simon: he stops as soon as the user talks. Off by default on Android phones: their
  * loudspeaker reaches the microphone, so Simon would hear himself. Then the conversation takes turns
  * (he listens whenever he is silent) and a tap stops him. The user can switch it in the profile.
  */
 export function talkOverOn() {
   const v = voicePrefs().talkOver
   if (typeof v === 'boolean') return v
-  try { return !window.matchMedia('(pointer: coarse)').matches } catch { return true }
+  // iPhones and iPads cancel the loudspeaker's echo well; Android phones often let Simon's voice through
+  try { return !/Android/i.test(navigator.userAgent) } catch { return true }
 }
 
 /* Voice diagnostics: open the app with ?voicedebug=1 (and ?voicedebug=0 to end it). What the microphone
@@ -540,6 +541,7 @@ export const MIC = {
   overEcho: 2.4, // ... and this many times louder than what is left of Simon's voice
   closeAfterMs: 120000, // the conversation ends by itself after this long without anybody talking
   maxOverSimonMs: 6000, // a recording over Simon's voice is written out after this long at the latest
+  checkOverSimonMs: 1000, // talking over Simon: after this much, the words so far are checked; if they are the user's he stops
 }
 
 export const micSupported = () => typeof window !== 'undefined'
@@ -719,7 +721,12 @@ export async function openMic({ onSpeech, onUtterance }) {
   // the app found that the last recording was Simon's own voice: from now on his echo must be louder to count
   const learnEcho = () => { if (seenRatio > 0) echo = Math.min(3, Math.max(echo, (seenRatio / M.overEcho) * 1.25)) }
 
-  return { close, finish, setMuted, learnEcho, get talking() { return talking } }
+  // what has been recorded so far, without ending the recording (to check early whether it is the user)
+  const peek = () => (talking && frames.length ? toWav(frames, rate) : null)
+  // the recording was only Simon's own voice: drop it and keep waiting for the user
+  const drop = () => { talking = false; userLevel = 0; frames = []; length = 0; recent.length = 0 }
+
+  return { close, finish, setMuted, learnEcho, peek, drop, get talking() { return talking } }
 }
 
 const norm = (w) => (w || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')

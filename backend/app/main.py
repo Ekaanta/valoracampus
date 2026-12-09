@@ -10,6 +10,7 @@ import secrets
 import time
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import edge_tts
 import jwt
@@ -624,15 +625,19 @@ def library(user: User = Depends(current_user)):
     """My files: the pictures and video clips Simon made for this user, and the files they attached."""
     with SessionLocal() as s:
         media_rows = s.execute(select(Picture.key, Picture.mime, Picture.prompt, Picture.created_at,
-                                      func.length(Picture.data))
+                                      func.length(Picture.data), Picture.name)
                                .where(Picture.user_id == user.id).order_by(Picture.id.desc()).limit(300)).all()
         files_rows = s.scalars(select(Attachment).where(Attachment.user_id == user.id)
                                .order_by(Attachment.id.desc()).limit(300)).all()
+    shown = ("image/", "video/")
     return {
         "media": [{"key": k, "url": f"/api/media/{k}", "mime": m, "prompt": (p or "")[:300], "created_at": c, "size": n or 0}
-                  for k, m, p, c, n in media_rows],
+                  for k, m, p, c, n, _ in media_rows if m.startswith(shown)],
+        # files Simon made (PDF, Word, tables ...)
+        "made": [{"key": k, "url": f"/api/media/{k}", "mime": m, "name": name or "Simon", "preview": (p or "")[:240],
+                  "created_at": c, "size": n or 0} for k, m, p, c, n, name in media_rows if not m.startswith(shown)],
         "files": [{"id": a.id, "name": a.name, "kind": a.kind, "size": a.size, "created_at": a.created_at,
-                   "preview": (a.text or "")[:240]} for a in files_rows],
+                   "preview": (a.text or "")[:240], "chars": len(a.text or "")} for a in files_rows],
     }
 
 
@@ -644,6 +649,18 @@ def delete_media(key: str, user: User = Depends(current_user)):
     if not n:
         raise HTTPException(404, "Not found")
     return {"ok": True}
+
+
+@app.get("/api/library/files/{file_id}/text")
+def attachment_text(file_id: int, user: User = Depends(current_user)):
+    """The full text Simon read from an attached file, to download as a .txt file."""
+    with SessionLocal() as s:
+        a = s.get(Attachment, file_id)
+    if not a or a.user_id != user.id:
+        raise HTTPException(404, "Not found")
+    base = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", a.name) or "file"
+    return Response(content=(a.text or "").encode("utf-8"), media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(base + '.txt')}"})
 
 
 @app.delete("/api/library/files/{file_id}")
@@ -712,10 +729,12 @@ def media_file(key: str):
         pic = s.scalars(select(Picture).where(Picture.key == key)).first()
     if not pic:
         raise HTTPException(404, "Not found")
-    ext = pic.mime.split("/")[-1]
+    if pic.name:  # a file Simon made: downloaded under its own name
+        disposition = f"attachment; filename*=UTF-8''{quote(pic.name)}"
+    else:
+        disposition = f'inline; filename="simon-{pic.id}.{pic.mime.split("/")[-1]}"'
     return Response(content=pic.data, media_type=pic.mime, headers={
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "Content-Disposition": f'inline; filename="simon-{pic.id}.{ext}"'})
+        "Cache-Control": "private, max-age=31536000, immutable", "Content-Disposition": disposition})
 
 
 @app.post("/api/stt")
