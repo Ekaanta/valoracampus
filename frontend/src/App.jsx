@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
@@ -15,7 +15,7 @@ import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
-import { PasswordInput, VoiceDebug } from './controls.jsx'
+import { DownloadButton, PasswordInput, VoiceDebug, ZoomImage } from './controls.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -508,7 +508,42 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     api(`/conversations/${convId}`).then((rows) => setMessages(rows.map((m) => ({ ...m, tools: [] })))).catch(() => {})
   }, [convId])
 
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, interim])
+  // The text window follows the conversation: it opens at the latest message and stays there while answers
+  // come in. Scrolling up to read stops the following; the arrow button (or a new question) brings it back.
+  const scroller = useRef(null)
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  const toLatest = useCallback((smooth = false) => {
+    const el = scroller.current
+    if (!el) return
+    stick.current = true
+    setAway(false)
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  }, [])
+  const onThreadScroll = () => {
+    const el = scroller.current
+    if (!el) return
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+    stick.current = gap < 80
+    setAway(gap > 240)
+  }
+  const shownCount = useRef(0)
+  useLayoutEffect(() => {
+    const last = messages[messages.length - 1]
+    if (messages.length > shownCount.current && last?.role === 'user') stick.current = true // the user just asked
+    shownCount.current = messages.length
+    if (stick.current) toLatest()
+  }, [messages, interim, toLatest])
+  const threadShown = mode !== 'voice' && messages.length > 0
+  useLayoutEffect(() => { if (threadShown) toLatest() }, [threadShown, convId, toLatest]) // opening text mode or a chat
+  useEffect(() => { // pictures, charts and code that finish loading later make the thread taller
+    const el = scroller.current
+    if (!threadShown || !el || !window.ResizeObserver) return undefined
+    const keep = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    for (const child of el.children) keep.observe(child)
+    keep.observe(el)
+    return () => keep.disconnect()
+  }, [threadShown, convId])
 
   useEffect(() => { // auto-grow the composer
     const el = textarea.current
@@ -593,12 +628,18 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       setOrb(restState()) // in a conversation Simon simply listens again
       armClose()
     }
+    // When no AI provider answers (free limits), Simon tries again by himself twice before he gives up,
+    // so a conversation does not stop at the first busy moment. The question is already saved on the
+    // server, so a new attempt only asks for the answer to it again.
+    for (let attempt = 0; ; attempt++) {
+    let failure = null
+    const body = attempt === 0 ? {
+      message: text, conversation_id: convRef.current, allow_paid: allowPaid, language: currentLang(),
+      spoken: !!speaker, ...(interrupted !== null ? { interrupted } : {}), ...(replaceLast ? { replace_last: true } : {}),
+      ...(files.length ? { files: files.map((f) => f.id) } : {}),
+    } : { message: null, conversation_id: convRef.current, allow_paid: allowPaid, language: currentLang(), spoken: !!speaker }
     try {
-      await streamChat({
-        message: text, conversation_id: convRef.current, allow_paid: allowPaid, language: currentLang(),
-        spoken: !!speaker, ...(interrupted !== null ? { interrupted } : {}), ...(replaceLast ? { replace_last: true } : {}),
-        ...(files.length ? { files: files.map((f) => f.id) } : {}),
-      }, (ev) => {
+      await streamChat(body, (ev) => {
         if (ev.type === 'conversation' && ev.id !== convRef.current) {
           skipLoad.current = true
           convRef.current = ev.id
@@ -613,10 +654,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         else if (ev.type === 'tool') patchLast((m) => ({ ...m, tools: [...m.tools.filter((x) => x.name !== ev.name), ev] }))
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
-        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event', 'wiki'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
+        else if (ev.type === 'error' && ev.retryable && attempt < 2 && !answerRef.current && convRef.current) failure = ev
         else if (ev.type === 'error') patchLast((m) => ({ ...m, error: ev.message, retryable: !!ev.retryable, retryAfter: ev.retry_after || 0 }))
         else if (ev.type === 'done') { // the server keeps learning memories after this
           if (ev.message_id) patchLast((m) => ({ ...m, id: ev.message_id }))
@@ -624,7 +666,14 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
       }, ctl.signal)
     } catch (x) {
-      if (!ctl.signal.aborted) patchLast((m) => ({ ...m, error: x.message, retryable: true, retryAfter: 0 }))
+      if (ctl.signal.aborted) break
+      if (attempt < 2 && !answerRef.current && convRef.current && x.status !== 401) failure = { retry_after: 0 }
+      else patchLast((m) => ({ ...m, error: x.message, retryable: true, retryAfter: 0 }))
+    }
+    if (!failure || ctl.signal.aborted || turnRef.current !== turn) break
+    patchLast((m) => ({ ...m, status: t('retrying'), tools: [] }))
+    await new Promise((r) => setTimeout(r, Math.min(20, Math.max(3, failure.retry_after || 0)) * 1000))
+    if (ctl.signal.aborted || turnRef.current !== turn) break
     }
     finish()
   }
@@ -808,8 +857,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   }
 
   // The microphone noticed somebody talking. While Simon is audible it may be his own voice coming back from
-  // the loudspeaker (phones whose echo cancellation lets it through): then he only gets quieter, and he stops
-  // once the words are written out and turn out to be the user's (userSaid). Returning false ignores it.
+  // the loudspeaker (phones whose echo cancellation lets it through). He keeps his normal volume (never
+  // quieter); after about a second the words so far are written out, and if they are the user's he stops
+  // completely at once (checkBarge). Returning false ignores it.
   const userStarts = () => {
     const ts = talkState.current
     clearTimeout(ts.idle)
@@ -819,11 +869,12 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }
     if (!ts.replay && !ts.speakingSince && performance.now() - ts.quietSince < 700) return false // the echo of his last words
     if (ts.replay || ts.speakingSince) {
-      vlog('sound while Simon speaks: he gets quieter, checking the words')
+      vlog('sound while Simon speaks: checking the words')
       if (!ts.barge) {
-        ts.barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
+        const barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
+        ts.barge = barge
+        setTimeout(() => checkBarge(barge), MIC.checkOverSimonMs)
       }
-      duck(true)
       return true
     }
     if (busyRef.current) { vlog('user goes on while Simon thinks: joined to the question'); cutIn({ continuing: true, replay: false }) }
@@ -831,6 +882,29 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     setOrb('listening')
     setInterim(t('listeningPh'))
     return true
+  }
+
+  // About a second after somebody started talking over Simon: is it the user (he stops at once, and the
+  // recording goes on until they pause) or only his own echo (it is dropped and he carries on)?
+  const checkBarge = async (barge) => {
+    const ts = talkState.current
+    if (ts.barge !== barge || !talkRef.current || !(ts.replay || ts.speakingSince)) return // already decided
+    const wav = mic.current?.peek?.()
+    if (!wav) return
+    let text = ''
+    try { text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim() } catch { return }
+    if (ts.barge !== barge || !talkRef.current) return
+    const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
+    if (own) {
+      vlog(`the user talks over Simon: "${own}" - he stops`)
+      barge.cut = true
+      cutIn(barge)
+    } else if (text) {
+      vlog('only Simon’s own voice: he carries on')
+      mic.current?.learnEcho()
+      mic.current?.drop()
+      ts.barge = null
+    }
   }
 
   // The user paused: write out what they said, and answer it once they have finished.
@@ -863,15 +937,17 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       if (barge) {
         ts.barge = null
         const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
-        vlog(own ? `the user talks over Simon: "${own}"` : 'only Simon’s own voice: he carries on')
-        if (!own) { // only Simon's own voice (or a noise): he simply carries on
-          if (text) mic.current?.learnEcho()
-          duck(false)
-          armClose()
-          return
+        if (barge.cut) text = own || text // he already stopped for it: what they said is the question
+        else {
+          vlog(own ? `the user talks over Simon: "${own}"` : 'only Simon’s own voice: he carries on')
+          if (!own) { // only Simon's own voice (or a noise): he simply carries on
+            if (text) mic.current?.learnEcho()
+            armClose()
+            return
+          }
+          cutIn(barge)
+          text = own
         }
-        cutIn(barge)
-        text = own
       }
       if (realSpeech(text)) ts.parts.push(text)
       if (mic.current?.talking) return // they are talking again: wait for the rest
@@ -1103,7 +1179,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             <div className="pic-stage">
               <ZoomImage className="pic-frame" src={picture.url} alt={picture.prompt || ''} />
               <div className="pic-actions">
-                <a className="cbtn" href={picture.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={22} /></a>
+                <DownloadButton className="cbtn" url={picture.url} size={22} />
                 <button type="button" className="cbtn" onClick={() => setHiddenPic(picture.url)} aria-label={t('backToSphere')} title={t('backToSphere')}>
                   <Icon name="x" size={22} />
                 </button>
@@ -1134,12 +1210,12 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         </section>
         )}
 
-        <div className="scroll">
+        <div className="scroll" ref={scroller} onScroll={onThreadScroll}>
           {voiceMode || empty ? null : (
             <div className="thread">
               {messages.map((m, i) => m.role === 'user' ? (
                 <div key={m.id || i} className="msg-user">
-                  <span className="msg-label">{t('you')} · {timeOf(m)}</span>
+                  <span className="msg-label">{t('you')} · {timeOf(m)}{m.content && <CopyIcon text={m.content} />}</span>
                   {m.files?.length > 0 && (
                     <div className="msg-files">
                       {m.files.map((f) => (f.preview
@@ -1162,6 +1238,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                         {m.wiki === 'busy' ? <span className="spin" /> : <Icon name={m.wiki === 'done' ? 'check' : 'memory'} size={15} />}
                       </button>
                     )}
+                    {m.content && !(busy && i === messages.length - 1) && <CopyIcon text={m.content} />}
                     {m.content && !(busy && i === messages.length - 1) && (
                       <button className="replay" onClick={() => speakAgain(m.content)} aria-label={t('readAloudLong')} title={t('readAloud')}>
                         <Icon name="speaker" size={15} />
@@ -1209,6 +1286,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
               <div ref={bottom} className="thread-end" />
             </div>
           )}
+          {away && !voiceMode && !empty && (
+            <button type="button" className="to-latest" onClick={() => toLatest(true)} aria-label={t('toLatest')} title={t('toLatest')}>
+              <Icon name="arrowDown" size={20} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1249,7 +1331,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </button>
             <input ref={fileInput} type="file" multiple hidden onChange={onFiles}
                    accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.log,image/*,text/*" />
-            <button type="button" className={looking ? 'cbtn on' : 'cbtn'} onClick={() => setLooking((v) => !v)}
+            <button type="button" className={looking ? 'cbtn cam on' : 'cbtn cam'} onClick={() => setLooking((v) => !v)}
                     aria-pressed={looking} aria-label={looking ? t('lookClose') : t('look')} title={looking ? t('lookClose') : t('look')}>
               <Icon name="camera" size={22} />
             </button>
@@ -1436,39 +1518,20 @@ async function shrinkImage(file) {
   } catch { return file } // e.g. a format the browser cannot open: sent as it is
 }
 
-/** A picture that opens full size inside the app: a new window could not be closed in the installed app. */
-function ZoomImage({ src, alt, className, lazy = false }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (!open) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
-  return (
-    <>
-      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={t('openPicture')} title={t('openPicture')}>
-        <img src={src} alt={alt} loading={lazy ? 'lazy' : undefined} />
-      </button>
-      {open && createPortal(
-        <div className="lightbox" role="dialog" aria-modal="true" aria-label={t('openPicture')} onClick={() => setOpen(false)}>
-          <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
-          <div className="lightbox-actions" onClick={(e) => e.stopPropagation()}>
-            <a className="cbtn" href={src} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={22} /></a>
-            <button type="button" className="cbtn" onClick={() => setOpen(false)} aria-label={t('close')} title={t('close')} autoFocus>
-              <Icon name="x" size={22} />
-            </button>
-          </div>
-        </div>,
-        document.body,
-      )}
-    </>
-  )
-}
-
 /** Copies text; true when it worked. */
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true } catch { return false }
+}
+
+/** The small copy icon on every message in text mode. */
+function CopyIcon({ text }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button type="button" className={done ? 'replay copied' : 'replay'} aria-label={done ? t('copied') : t('copyText')} title={done ? t('copied') : t('copyText')}
+            onClick={async () => { if (await copyText(text)) { setDone(true); setTimeout(() => setDone(false), 1600) } }}>
+      <Icon name={done ? 'check' : 'copy'} size={15} />
+    </button>
+  )
 }
 
 function CopyButton({ text, className = 'btn small' }) {
@@ -1562,6 +1625,8 @@ function CodeBlock({ lang, code }) {
   )
 }
 
+const fmtBytes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1e3))} KB`)
+
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
   if (card.type === 'email') return <EmailCard card={card} />
@@ -1573,9 +1638,18 @@ function Card({ card, onDecide }) {
         <ZoomImage className="imgcard-open" src={card.url} alt={card.prompt} lazy />
         <figcaption>
           <span className="grow">{card.service}</span>
-          <a className="btn small" href={card.url} download><Icon name="arrowDown" size={14} /> {t('download')}</a>
+          <DownloadButton className="btn small" url={card.url} size={14} label />
         </figcaption>
       </figure>
+    )
+  }
+  if (card.type === 'file') { // a file Simon made (PDF, Word, table ...)
+    return (
+      <div className="filecard">
+        <b className="filecard-ic"><Icon name="file" size={20} /><small>{card.format}</small></b>
+        <span className="grow"><b>{card.name}</b><small>{fmtBytes(card.size)}</small></span>
+        <DownloadButton className="btn small" url={card.url} name={card.name} size={14} label />
+      </div>
     )
   }
   if (card.type === 'wiki') { // Simon wrote or updated wiki pages

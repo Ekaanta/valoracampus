@@ -1,10 +1,10 @@
 // Full-size views: opened from the tab bar (phone, tablet) or from a wing panel's expand button (desktop).
 import { useEffect, useState } from 'react'
-import { api, setToken } from './api.js'
+import { api, getToken, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
 import { locale, plural, t } from './i18n.js'
 import Icon from './icons.jsx'
-import { PasswordInput } from './controls.jsx'
+import { DownloadButton, PasswordInput, ZoomImage } from './controls.jsx'
 import { useTheme } from './theme.js'
 import { setVoicePrefs, talkOverOn } from './voice.js'
 import { WikiSection } from './wiki.jsx'
@@ -124,7 +124,7 @@ export function FilesPanel({ onBack }) {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('media')
   const [q, setQ] = useState('')
-  const load = () => api('/library').then(setData).catch(() => setData({ media: [], files: [] }))
+  const load = () => api('/library').then(setData).catch(() => setData({ media: [], made: [], files: [] }))
   useEffect(() => { load() }, [])
   const remove = async (path) => {
     if (!confirm(t('fileDelete'))) return
@@ -135,6 +135,7 @@ export function FilesPanel({ onBack }) {
   const word = q.trim().toLowerCase()
   const media = (data?.media || []).filter((m) => !word || m.prompt.toLowerCase().includes(word))
   const files = (data?.files || []).filter((f) => !word || `${f.name} ${f.preview}`.toLowerCase().includes(word))
+  const made = (data?.made || []).filter((f) => !word || `${f.name} ${f.preview}`.toLowerCase().includes(word))
   return (
     <div className="view">
       <ViewHead title={t('filesTitle')} code={t('filesCode')} onBack={onBack}>{t('filesSub')}</ViewHead>
@@ -143,7 +144,7 @@ export function FilesPanel({ onBack }) {
           <Icon name="image" size={16} /> {t('filesMedia')} <small>{data?.media.length ?? '…'}</small>
         </button>
         <button role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
-          <Icon name="file" size={16} /> {t('filesUploaded')} <small>{data?.files.length ?? '…'}</small>
+          <Icon name="file" size={16} /> {t('filesUploaded')} <small>{data ? data.files.length + (data.made?.length || 0) : '…'}</small>
         </button>
       </div>
       <div className="field-search">
@@ -156,10 +157,10 @@ export function FilesPanel({ onBack }) {
             <figure key={m.key} className="media-item">
               {m.mime.startsWith('video/')
                 ? <video src={m.url} controls playsInline preload="metadata" />
-                : <a href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.prompt} loading="lazy" /></a>}
+                : <ZoomImage className="media-open" src={m.url} alt={m.prompt} lazy />}
               <figcaption>
                 <span className="grow" title={m.prompt}>{m.prompt || '—'}<small>{when(m.created_at)} · {fmtSize(m.size)}</small></span>
-                <a className="icon-btn" href={m.url} download aria-label={t('download')} title={t('download')}><Icon name="arrowDown" size={18} /></a>
+                <DownloadButton url={m.url} />
                 <button className="icon-btn danger" onClick={() => remove(`/library/media/${m.key}`)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={18} /></button>
               </figcaption>
             </figure>
@@ -168,17 +169,31 @@ export function FilesPanel({ onBack }) {
         </div>
       ) : (
         <ul className="rows">
+          {made.map((f) => ( /* files Simon made */
+            <li key={f.key} className="row">
+              <span className="tag tag-made"><Icon name="file" size={14} /> {f.name.split('.').pop()}</span>
+              <span className="row-text"><b>{f.name}</b><small className="file-preview">{f.preview}</small></span>
+              <span className="row-meta">{when(f.created_at)} · {fmtSize(f.size)}</span>
+              <span className="row-actions">
+                <DownloadButton url={f.url} name={f.name} />
+                <button className="icon-btn danger" onClick={() => remove(`/library/media/${f.key}`)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={18} /></button>
+              </span>
+            </li>
+          ))}
           {files.map((f) => (
             <li key={f.id} className="row">
               <span className="tag"><Icon name={f.kind === 'image' ? 'image' : 'file'} size={14} /> {f.kind}</span>
               <span className="row-text"><b>{f.name}</b><small className="file-preview">{f.preview}</small></span>
               <span className="row-meta">{when(f.created_at)} · {fmtSize(f.size)}</span>
               <span className="row-actions">
+                {f.chars > 0 && f.kind !== 'image' && (
+                  <DownloadButton url={`/api/library/files/${f.id}/text`} name={`${f.name.replace(/\.[^.]+$/, '')}.txt`} token={getToken()} />
+                )}
                 <button className="icon-btn danger" onClick={() => remove(`/library/files/${f.id}`)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={18} /></button>
               </span>
             </li>
           ))}
-          {!files.length && <li className="empty">{word ? t('noMatch') : t('filesNoFiles')}</li>}
+          {!files.length && !made.length && <li className="empty">{word ? t('noMatch') : t('filesNoFiles')}</li>}
         </ul>
       )}
     </div>

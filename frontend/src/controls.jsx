@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { t, useLang } from './i18n.js'
 import { setVoicePrefs, talkOverOn, voiceDebug } from './voice.js'
 import { useTheme } from './theme.js'
@@ -72,5 +73,85 @@ export function PasswordInput(props) {
         <Icon name={show ? 'eyeOff' : 'eye'} size={20} />
       </button>
     </span>
+  )
+}
+
+/** A picture that opens full screen; closes with the X, a tap beside it, Escape or the phone's back button. */
+export function ZoomImage({ src, alt, className, lazy = false }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    const onBack = () => setOpen(false)
+    window.history.pushState({ lightbox: true }, '') // the phone's back button closes the picture, not the app
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('popstate', onBack)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('popstate', onBack)
+      if (window.history.state?.lightbox) window.history.back()
+    }
+  }, [open])
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={t('openPicture')} title={t('openPicture')}>
+        <img src={src} alt={alt} loading={lazy ? 'lazy' : undefined} />
+      </button>
+      {open && createPortal(
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label={t('openPicture')} onClick={() => setOpen(false)}>
+          <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
+          <div className="lightbox-actions" onClick={(e) => e.stopPropagation()}>
+            <DownloadButton className="cbtn" url={src} size={22} />
+            <button type="button" className="cbtn" onClick={() => setOpen(false)} aria-label={t('close')} title={t('close')} autoFocus>
+              <Icon name="x" size={22} />
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+/**
+ * Saves a file. On iPhone and iPad a plain download link opens the file inside the installed app with no way
+ * back, so there the share sheet opens instead (Save to Files, Mail, AirDrop ...); elsewhere it downloads.
+ */
+export async function downloadFile(url, name, token) {
+  const res = await fetch(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
+  if (!res.ok) throw new Error(`download failed (${res.status})`)
+  const blob = await res.blob()
+  const ext = (blob.type.split('/')[1] || 'bin').split(/[;+]/)[0].replace('jpeg', 'jpg')
+  const fileName = name || `simon-${url.split('/').pop()}.${ext}`
+  if (isIOS()) {
+    const file = new File([blob], fileName, { type: blob.type })
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return } catch (x) { if (x?.name === 'AbortError') return }
+    }
+  }
+  const href = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = href
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(href), 30000)
+}
+
+/** A download button (see downloadFile). */
+export function DownloadButton({ url, name, token, className = 'icon-btn', size = 18, label = false }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <button type="button" className={className} disabled={busy} aria-label={t('download')} title={t('download')}
+            onClick={async (e) => {
+              e.stopPropagation()
+              setBusy(true)
+              try { await downloadFile(url, name, token) } catch { window.open(url, '_blank') } finally { setBusy(false) }
+            }}>
+      <Icon name="arrowDown" size={size} />{label && <> {t('download')}</>}
+    </button>
   )
 }

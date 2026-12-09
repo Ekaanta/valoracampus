@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { startVideo, videoJob } from './video.js'
 import { t } from './i18n.js'
 import Icon from './icons.jsx'
+import { DownloadButton } from './controls.jsx'
 
 /**
  * A video Simon planned: the production runs right away for a new one (pictures, voice-over, rendering) and
@@ -39,7 +40,7 @@ export default function VideoStudio({ card, compact = false }) {
         <>
           {/* show a frame from the first scene instead of the black fade-in */}
           <video src={job.url} controls playsInline preload="metadata" onLoadedMetadata={(e) => { e.target.currentTime = 1.2 }} />
-          <a className="btn small" href={job.url} download={`${file}.${job.ext}`}><Icon name="arrowDown" size={16} /> {t('download')}</a>
+          <DownloadButton className="btn small" url={job.url} name={`${file}.${job.ext}`} size={16} label />
         </>
       ) : job && job.state !== 'error' ? (
         <div className="video-progress">

@@ -86,7 +86,8 @@ class Picture(Base):
     key: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     user_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
     prompt: Mapped[str] = mapped_column(Text, default="")
-    mime: Mapped[str] = mapped_column(String(30), default="image/jpeg")
+    mime: Mapped[str] = mapped_column(String(120), default="image/jpeg")
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)  # a file Simon made (create_file): its name
     data: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -181,6 +182,11 @@ def _migrate() -> None:
         for column, kind in (("repeats", "VARCHAR(20)"), ("task", "TEXT")):
             if column not in have:
                 conn.execute(text(f"ALTER TABLE reminders ADD COLUMN {column} {kind}"))
+        have = {c["name"]: c for c in existing.get_columns("pictures")}
+        if "name" not in have:  # files Simon makes (PDF, Word ...) are kept with the pictures
+            conn.execute(text("ALTER TABLE pictures ADD COLUMN name VARCHAR(200)"))
+        if engine.dialect.name == "postgresql" and getattr(have["mime"]["type"], "length", 120) < 120:
+            conn.execute(text("ALTER TABLE pictures ALTER COLUMN mime TYPE VARCHAR(120)"))
         for table in OWNED:
             if "user_id" not in {c["name"] for c in existing.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER"))

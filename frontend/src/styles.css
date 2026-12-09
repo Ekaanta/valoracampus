@@ -884,6 +884,7 @@ input, select, textarea { border-radius: 10px; }
 .media-grid .empty { grid-column: 1 / -1; }
 .media-item { margin: 0; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; background: var(--panel-solid); }
 .media-item img, .media-item video { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #000; }
+.media-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .media-item figcaption { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; font-size: 13px; color: var(--ink); }
 .media-item figcaption .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-item figcaption small { display: block; color: var(--ink-3); font-size: 11px; }
@@ -1244,3 +1245,36 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .composer .send:disabled { color: var(--ink-3); }
 .composer .cbtn.rec { color: var(--ink); animation: rec-pulse 1.6s ease-in-out infinite; }
 @keyframes rec-pulse { 50% { opacity: .45; } }
+
+/* the camera icon and the right-hand icon (chat / voice / send) keep a round background (no border);
+   +, VOICE and the two microphone icons stay plain */
+.composer .cbtn.cam, .composer .cbtn.mode, .composer .send { border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.composer .cbtn.cam:hover, .composer .cbtn.mode:hover, .composer .send:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.composer .cbtn.cam.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* the client's background: a little lighter in the middle, black at the edges */
+:root[data-theme="dark"] { --bg: #060911; }
+:root[data-theme="dark"] body {
+  background: linear-gradient(90deg, #000000 0%, #03050a 12%, #060911 24%, #090c17 36%, #0a0e1b 47%,
+    #0a0e1b 53%, #090c17 64%, #060911 76%, #03050a 88%, #000000 100%);
+  background-attachment: fixed;
+}
+
+/* text mode: everything can be selected and copied; the arrow brings the latest message back */
+.thread, .thread .prose, .thread .msg-user p { -webkit-user-select: text; user-select: text; }
+.msg-label .replay { display: inline-grid; vertical-align: middle; margin-left: 6px; width: 24px; height: 24px; }
+.replay.copied { color: var(--accent); }
+.to-latest { position: sticky; bottom: 30px; margin: -40px auto 0; z-index: 6;
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--ink);
+  background: color-mix(in srgb, var(--panel-solid) 88%, transparent); box-shadow: 0 6px 18px -8px rgba(0, 0, 0, .8); }
+
+/* a file Simon made: name, size and a download button */
+.filecard { display: flex; align-items: center; gap: 12px; margin: 8px 0; padding: 10px 12px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: var(--panel-2); }
+.filecard .grow { display: flex; flex-direction: column; min-width: 0; }
+.filecard .grow b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.filecard .grow small { color: var(--ink-3); font-size: 12px; }
+.filecard-ic { position: relative; flex: none; width: 40px; height: 44px; display: grid; place-items: center; border-radius: 8px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.filecard-ic small { position: absolute; bottom: 2px; font: 700 8px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.tag-made { color: var(--accent); }
