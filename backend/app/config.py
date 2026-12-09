@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     groq_backup_model: str = "openai/gpt-oss-20b"  # own rate limit; "" turns it off
     # more Groq models with the same free key: each has its own per-minute and per-day limit, so long chats
     # keep going when the first ones are used up (a model Groq no longer offers is skipped for hours)
-    groq_extra_models: str = "llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct"
+    groq_extra_models: str = "qwen/qwen3.8-27b"  # Dec 2026: the Llama models are no longer offered
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"  # fast (about 1.5 s, also reads images); "gemini-flash-latest" can hang
     openrouter_api_key: str = ""
@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     zai_model: str = "glm-4.7-flash"
     # OVHcloud AI Endpoints (EU): free without any key, but only about 2 requests per minute per model
     ovh_url: str = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
-    ovh_model: str = "gpt-oss-120b,gpt-oss-20b"  # comma list, each model has its own limit; "" = off
+    ovh_model: str = "gpt-oss-120b,Qwen3.6-27B,Meta-Llama-3_3-70B-Instruct,gpt-oss-20b"  # comma list, each model has its own limit; "" = off
     # pictures (see app/media.py): models that read images, and one that creates them ("" = off)
     vision_model_groq: str = "qwen/qwen3.8-27b"  # Groq's vision model (Dec 2026, see console.groq.com/docs/vision)
     vision_model_ovh: str = "Qwen2.5-VL-72B-Instruct"
