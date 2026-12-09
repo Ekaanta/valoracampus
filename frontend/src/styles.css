@@ -1278,3 +1278,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .filecard-ic small { position: absolute; bottom: 2px; font: 700 8px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .tag-made { color: var(--accent); }
+
+/* client round 11: text mode without side lines, plain user bubble, close buttons without a ring */
+.msg-ai { border-left: 0; padding-left: 0; }
+:root[data-theme="dark"] { --user-solid: color-mix(in srgb, #8FB4FF 10%, #070b16); }
+:root:not([data-theme="dark"]) { --user-solid: color-mix(in srgb, #2F6BE0 8%, #ffffff); }
+.msg-user p { border: 0; background: var(--user-solid); }
+.pic-actions .cbtn, .lightbox-actions .cbtn { border-color: transparent; }
+
+/* voice mode: "Do you want to see the chart?" - the bold part opens the text mode and pulses gently */
+.vs-offer .vs-link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--ink);
+  cursor: pointer; animation: vs-pulse 2.2s ease-in-out infinite; -webkit-tap-highlight-color: transparent; }
+.vs-offer .vs-link.pending { color: var(--amber); }
+@keyframes vs-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .vs-offer .vs-link { animation: none; } }
