@@ -1015,6 +1015,23 @@ def admin_delete_model(key: str, admin: User = Depends(admin_user)):
     return {"models": _model_rows()}
 
 
+@app.get("/api/admin/models/available")
+def models_available(admin: User = Depends(admin_user)):
+    """Which models each configured provider offers this account right now (to replace retired ones)."""
+    out = {}
+    seen = set()
+    for p in router.everything():
+        if p.custom or p.base_url in seen:
+            continue
+        seen.add(p.base_url)
+        try:
+            ids = sorted(m.id for m in p.client().models.list())
+            out[p.name] = {"ok": True, "models": ids[:200]}
+        except Exception as err:
+            out[p.name] = {"ok": False, "error": f"{type(err).__name__}: {err}"[:300]}
+    return out
+
+
 @app.post("/api/admin/models/test")
 async def admin_test_model(body: ModelTest, admin: User = Depends(admin_user)):
     if body.key:
