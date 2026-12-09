@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 
-from . import files, memory, store
+from . import files, memory, route, store
 from .config import settings
 from .db import Attachment, Conversation, Message, PendingAction, SessionLocal, log_activity, utcnow
 from .llm import AllProvidersFailed, PaidApprovalRequired, router
@@ -84,7 +84,10 @@ TEXT = {
 VOICE_RULE = ("\n\nThe user asked by voice and will HEAR your answer: reply in at most three short spoken "
               "sentences, with no lists, then offer more detail if it would help. Talk like a calm, warm person "
               "in a real conversation: natural everyday phrasing, varied sentence length, no formal report "
-              "style, and round numbers the way people say them (\"about fifty-five thousand euros\").")
+              "style, and round numbers the way people say them (\"about fifty-five thousand euros\"). Never begin with "
+              "phrases like \"One moment\", \"Let me check\" or \"Moment, ich schaue nach\": the app says such a "
+              "phrase itself when an answer takes longer. Start directly with the answer; when you need a tool, call "
+              "it without writing anything first.")
 
 
 INTERRUPTED = ("\n\nThe user just interrupted your previous spoken answer by talking over you. {heard} "
@@ -344,6 +347,11 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
 
     deadline = time.time() + TURN_SECONDS
     docs = _chat_documents(conversation_id, user_id)
+    # the quick check: small talk is answered at once without tools; otherwise the kind of task tells the app
+    # which short phrase fits if the answer takes longer than a second
+    quick = route.classify(user_text or "", has_documents=bool(docs))
+    yield {"type": "route", **quick}
+    tool_list = None if quick["route"] == "direct" else schemas()
     system = (_system_prompt(lang, spoken, user_id, user_name, username) + _summary_note(conversation_id)
               + _documents_note(docs) + _interrupted_note(interrupted))
     messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id, docs)
@@ -355,7 +363,7 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
         for _ in range(MAX_STEPS):
             text_parts: list[str] = []
             calls: dict[int, dict] = {}
-            for kind, item in router.stream(messages, tools=schemas(), allow_paid=allow_paid, deadline=deadline):
+            for kind, item in router.stream(messages, tools=tool_list, allow_paid=allow_paid, deadline=deadline):
                 if kind == "trying":
                     yield {"type": "status", "text": say["trying"].format(name=item.name)}
                     continue
@@ -398,7 +406,7 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
             messages.append({"role": "assistant", "content": "".join(text_parts) or None, "tool_calls": tool_calls})
             for tc in tool_calls:
                 name = tc["function"]["name"]
-                yield {"type": "tool", "name": name, "status": "running"}
+                yield {"type": "tool", "name": name, "status": "running", "kind": route.TOOL_KINDS.get(name, "general")}
                 try:
                     args = json.loads(tc["function"]["arguments"] or "{}")
                 except json.JSONDecodeError:
