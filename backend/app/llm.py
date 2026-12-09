@@ -132,6 +132,32 @@ def _too_large(err: Exception) -> int | None:
     return int(m.group(1)) if m else 6000
 
 
+GEMINI_SKIP_SIGNATURE = "skip_thought_signature_validator"  # Google's documented value for calls without one
+
+
+def _for_provider(p: Provider, messages: list[dict]) -> list[dict]:
+    """Gemini (since its thinking models) refuses a tool call sent back without its "thought signature".
+    The signature Gemini gave is passed back; a call another model made gets Google's skip value.
+    Other providers never see the field (some refuse unknown fields)."""
+    if not any(m.get("tool_calls") for m in messages):
+        return messages
+    gemini = "generativelanguage.googleapis.com" in p.base_url
+    out = []
+    for m in messages:
+        if m.get("tool_calls"):
+            calls = []
+            for tc in m["tool_calls"]:
+                tc = dict(tc)
+                if gemini:
+                    tc.setdefault("extra_content", {"google": {"thought_signature": GEMINI_SKIP_SIGNATURE}})
+                else:
+                    tc.pop("extra_content", None)
+                calls.append(tc)
+            m = {**m, "tool_calls": calls}
+        out.append(m)
+    return out
+
+
 def _short(err: Exception) -> str:
     return f"{type(err).__name__}: {err}"[:300]
 
@@ -151,14 +177,16 @@ class LLMRouter:
                                       settings.freellmapi_key, settings.freellmapi_model, timeout=50))
         cf_url = f"https://api.cloudflare.com/client/v4/accounts/{settings.cloudflare_account_id}/ai/v1"
         direct = [  # genuinely free tiers only (see docs/AI_PROVIDERS.md)
+            # Gemini first: by far the largest free daily allowance; Groq's free models stop after
+            # about 200 000 tokens a day each (some 25 requests of Simon's size)
+            ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/",
+             settings.gemini_api_key, settings.gemini_model),
             ("Groq", "https://api.groq.com/openai/v1", settings.groq_api_key, settings.groq_model),
             ("Groq backup", "https://api.groq.com/openai/v1", settings.groq_api_key,
              settings.groq_backup_model if settings.groq_backup_model != settings.groq_model else ""),
             ("Cloudflare", cf_url, settings.cloudflare_api_token if settings.cloudflare_account_id else "",
              settings.cloudflare_model),
             ("Z.ai", "https://api.z.ai/api/paas/v4", settings.zai_api_key, settings.zai_model),
-            ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/",
-             settings.gemini_api_key, settings.gemini_model),
             ("OpenRouter", "https://openrouter.ai/api/v1", settings.openrouter_api_key, settings.openrouter_model),
         ]
         extra = [m.strip() for m in settings.groq_extra_models.split(",")
@@ -287,7 +315,7 @@ class LLMRouter:
                                  retry_after=min(w for w, _ in limited) if only_limits else None)
 
     def _args(self, p: Provider, messages: list[dict], tools: list | None, **kw: Any) -> dict:
-        args = {"model": p.model, "messages": messages, **kw}
+        args = {"model": p.model, "messages": _for_provider(p, messages), **kw}
         if tools:
             args["tools"] = tools
         return args

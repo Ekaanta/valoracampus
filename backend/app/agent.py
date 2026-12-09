@@ -384,12 +384,16 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
                         slot["name"] = tc.function.name
                     if tc.function and tc.function.arguments:
                         slot["args"] += tc.function.arguments
+                    extra = (getattr(tc, "model_extra", None) or {}).get("extra_content")
+                    if extra:  # Gemini's thought signature: must go back with the call
+                        slot["extra"] = extra
             answer += "".join(text_parts)
             if not calls:
                 break
 
             tool_calls = [{"id": c["id"] or f"call_{i}", "type": "function",
-                           "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
+                           "function": {"name": c["name"], "arguments": c["args"] or "{}"},
+                           **({"extra_content": c["extra"]} if c.get("extra") else {})}
                           for i, c in sorted(calls.items())]
             messages.append({"role": "assistant", "content": "".join(text_parts) or None, "tool_calls": tool_calls})
             for tc in tool_calls:
