@@ -386,14 +386,63 @@ def _web_search(args: dict, ctx: ToolContext) -> dict:
     hits, last_error = [], None
     for backend in ("auto", "bing", "google", "yahoo"):  # free search engines, tried in turn
         try:
-            hits = DDGS().text(args["query"], max_results=limit, backend=backend)
+            # only results with a real address (some engines give short "/go/..." redirects that cannot be opened)
+            hits = [h for h in DDGS().text(args["query"], max_results=limit, backend=backend)
+                    if (h.get("href") or "").startswith("http")]
             if hits:
                 break
         except Exception as err:
             last_error = err
     if not hits:
         return {"error": f"Web search returned nothing ({last_error})"}
-    return {"results": [{"title": h.get("title"), "url": h.get("href"), "snippet": h.get("body")} for h in hits]}
+    links = [{"title": (h.get("title") or h.get("href") or "")[:140], "url": h.get("href"),
+              "source": urlparse(h.get("href") or "").netloc.removeprefix("www.")}
+             for h in hits if (h.get("href") or "").startswith("http")][:5]
+    if links:  # the sources appear in the chat as links the user can open
+        ctx.ui.append({"type": "links", "items": links})
+    return {"results": [{"title": h.get("title"), "url": h.get("href"), "snippet": h.get("body")} for h in hits],
+            "note": "The user sees the result links in the chat. Answer from the results; mention the source briefly."}
+
+
+@tool("search_images",
+      "Find pictures on the internet and show them in the chat (photos of places, people in the news, products, "
+      "animals, artworks, anything the user wants to SEE). Write the query in English, short and concrete. "
+      "Use create_image only when the user wants a NEW picture made.",
+      {"query": {"type": "string", "description": "short English search words, e.g. 'Eiffel Tower at night'"},
+       "count": {"type": "integer", "description": "how many pictures, 1 to 8 (default 6)"}},
+      ["query"])
+def _search_images(args: dict, ctx: ToolContext) -> dict:
+    from ddgs import DDGS
+    query = str(args.get("query") or "").strip()
+    if not query:
+        return {"error": "Give query."}
+    count = max(1, min(int(args.get("count") or 6), 8))
+    words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 3]
+    best, last_error = [], None
+    for backend in ("bing", "auto"):  # free image search; results that do not mention the query are dropped
+        try:
+            hits = DDGS().images(query, max_results=count * 3, backend=backend)
+        except Exception as err:
+            last_error = err
+            continue
+        fitting = [h for h in hits if not words
+                   or any(w in f"{h.get('title', '')} {h.get('url', '')} {h.get('image', '')}".lower() for w in words)]
+        if len(fitting) > len(best):
+            best = fitting
+        if len(best) >= min(count, 3):
+            break
+    def sized(url: str, size: str) -> str:  # Bing's preview images come in any size asked for
+        return f"{url}&{size}" if "th?id=" in (url or "") else url
+    pics = [{"thumb": sized(h.get("thumbnail") or h.get("image"), "w=360&h=360&c=7"),
+             "large": sized(h.get("thumbnail") or h.get("image"), "w=1200"),
+             "image": h.get("image"), "title": (h.get("title") or "")[:120],
+             "page": h.get("url"), "source": h.get("source") or urlparse(h.get("url") or "").netloc}
+            for h in best if (h.get("thumbnail") or h.get("image") or "").startswith("http")][:count]
+    if not pics:
+        return {"error": f"No pictures found right now ({last_error or 'no matching results'}). Try other words."}
+    ctx.ui.append({"type": "gallery", "query": query, "items": pics})
+    return {"shown_to_user": len(pics), "titles": [p["title"] for p in pics],
+            "note": "The pictures are visible to the user in the chat. Say briefly what they show; do not list links."}
 
 
 @tool("read_webpage", "Open a web page and read its text content.",

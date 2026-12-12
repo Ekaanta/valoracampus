@@ -122,8 +122,10 @@ export function unlockAudio() {
   try {
     const AC = window.AudioContext || window.webkitAudioContext
     if (!AC) return
+    if (ctx && ctx.state === 'closed') { ctx = null; outGain = null; analyser = null }
     ctx = ctx || new AC()
-    if (ctx.state === 'suspended') ctx.resume()
+    // iPhones leave the audio "interrupted" after the app was in the background: resume it in every case
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
   } catch { /* audio not available */ }
 }
 
@@ -347,6 +349,7 @@ const FILLERS = {
     news: ['Ich schaue, was es Neues gibt.', 'Moment, ich hole die Nachrichten.'],
     search: ['Ich schaue das kurz nach.', 'Moment, ich suche das heraus.', 'Ich recherchiere kurz.'],
     image: ['Ich male das Bild, einen Moment.', 'Das Bild entsteht gerade.'],
+    photos: ['Ich suche passende Bilder.', 'Moment, ich hole ein paar Bilder.'],
     video: ['Ich plane das Video.', 'Einen Moment, ich bereite das Video vor.'],
     file: ['Ich erstelle die Datei.', 'Moment, ich schreibe die Datei.'],
     document: ['Ich schaue im Dokument nach.', 'Moment, ich lese im Dokument nach.'],
@@ -362,6 +365,7 @@ const FILLERS = {
     news: ['Let me see what is new.', 'One moment, getting the news.'],
     search: ['I will look that up.', 'Let me find that out.', 'Searching for that now.'],
     image: ['I am painting the picture, one moment.', 'The picture is on its way.'],
+    photos: ['Let me find some pictures.', 'One moment, getting a few pictures.'],
     video: ['I am planning the video.', 'One moment, preparing the video.'],
     file: ['I am creating the file.', 'One moment, writing the file.'],
     document: ['Let me look in the document.', 'One moment, reading the document.'],
@@ -782,7 +786,10 @@ export async function openMic({ onSpeech, onUtterance }) {
   // the recording was only Simon's own voice: drop it and keep waiting for the user
   const drop = () => { talking = false; userLevel = 0; frames = []; length = 0; recent.length = 0 }
 
-  return { close, finish, setMuted, learnEcho, peek, drop, get talking() { return talking } }
+  // the phone took the microphone away (the app went to the background, a phone call ...)
+  const lost = () => closed || stream.getAudioTracks().every((tr) => tr.readyState === 'ended')
+
+  return { close, finish, setMuted, learnEcho, peek, drop, lost, get talking() { return talking } }
 }
 
 const norm = (w) => (w || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
