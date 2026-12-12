@@ -15,6 +15,7 @@ import re
 # (kind, pattern) in order: the first that matches names the task
 KINDS = [
     ("file", r"\b(erstell|create|mach|schreib|generier|export)\w*\b.*\b(datei|pdf|word|docx|tabelle|csv|excel|file|spreadsheet|dokument|document)"),
+    ("photos", r"\b(zeig\w* (mir )?(ein |einige |ein paar )?(bild|bilder|foto|fotos)|show (me )?(a |some )?(picture|pictures|photo|photos|images?) of|bilder von|fotos von|pictures of|photos of)"),
     ("image", r"\b(zeichne|male|malen|draw|paint|bild (von|eines|einer|mit)|picture of|image of|erstell\w* (ein|mir ein) bild|create an? (image|picture))"),
     ("video", r"\b(video|clip|reel|film)\b"),
     ("weather", r"\b(wetter|regen|regnet|temperatur|grad|sonnig|schnee|schneit|gewitter|wind|weather|rain|temperature|forecast|snow|sunny)\b"),
@@ -73,10 +74,19 @@ def task_kind(text: str) -> str:
     return "general"
 
 
+# time and date are in Simon's instructions already: answered at once, without tools
+CLOCK = re.compile(r"^(sag mir |kannst du mir sagen )?(wie spät ist es|wie viel uhr( ist es)?|wieviel uhr( ist es)?|welche uhrzeit( haben wir)?"
+                   r"|welcher tag ist (heute|es)|welches datum( ist heute| haben wir)?|der wievielte ist heute|was für ein tag ist heute"
+                   r"|what time is it|what'?s the time|what is the time|what day is (it|today)|what'?s the date|what is the date"
+                   r"|what'?s today'?s date|which day is today)( (jetzt|gerade|heute|now|today|right now))?$")
+
+
 def classify(text: str, has_documents: bool = False) -> dict:
     """{"route": "direct" | "tool", "kind": ...}."""
-    kind = task_kind(text)
     t = _norm(text)
+    if CLOCK.match(t):
+        return {"route": "direct", "kind": "direct"}
+    kind = task_kind(text)
     if kind == "general" and t and len(t.split()) <= 12 and _direct(t):
         return {"route": "direct", "kind": "direct"}
     if kind == "general" and has_documents and len(t.split()) > 3:
@@ -87,7 +97,7 @@ def classify(text: str, has_documents: bool = False) -> dict:
 TOOL_KINDS = {
     "get_weather": "weather", "get_crypto": "price", "get_stock": "price", "convert_currency": "price",
     "prepare_crypto_trade": "price", "get_news": "news", "web_search": "search", "read_webpage": "search",
-    "wikipedia": "search", "wiki": "search", "search_memory": "search", "create_image": "image",
+    "wikipedia": "search", "wiki": "search", "search_memory": "search", "create_image": "image", "search_images": "photos",
     "create_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
     "create_event": "calendar", "create_reminder": "calendar", "list_reminders": "calendar",
     "cancel_reminder": "calendar", "draft_email": "email", "morning_briefing": "briefing",

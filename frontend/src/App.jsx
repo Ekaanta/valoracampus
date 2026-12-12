@@ -658,7 +658,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
-        else if (['chart', 'link', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'links', 'gallery', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
@@ -698,8 +698,35 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }, MIC.closeAfterMs)
   }
 
+  // Back from the background (or the phone took the microphone away): the audio is resumed and, in a
+  // conversation, a fresh microphone is opened, so Simon can be talked to at once again.
+  useEffect(() => {
+    const back = async () => {
+      if (document.visibilityState !== 'visible') return
+      unlockAudio()
+      if (!talkRef.current) return
+      const old = mic.current
+      vlog('back in the app: the microphone is opened again')
+      mic.current = null
+      old?.close()
+      const m = await openMic({ onSpeech: userStarts, onUtterance: userSaid })
+      if (!talkRef.current) { m?.close(); return }
+      if (!m) { endTalk(); return }
+      mic.current = m
+      if (mutedRef.current) m.setMuted(true)
+      if (!busyRef.current && !talkState.current.speakingSince) setOrb(mutedRef.current ? 'idle' : 'listening')
+      armClose()
+    }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('pageshow', back)
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', back) }
+  })
+
   const startTalk = async () => {
-    if (talkRef.current) return
+    if (talkRef.current) {
+      if (!mic.current?.lost?.()) return
+      endTalk() // the old microphone is gone: start again with a new one
+    }
     unlockAudio()
     prepareFillers(speechLang()) // the short "Moment." phrases for this voice, ready before the first answer
     setMode('voice')
@@ -1649,6 +1676,32 @@ function Card({ card, onDecide }) {
           <DownloadButton className="btn small" url={card.url} size={14} label />
         </figcaption>
       </figure>
+    )
+  }
+  if (card.type === 'links') { // the sources of a web search: links that open in the browser
+    return (
+      <ul className="linklist">
+        {(card.items || []).map((x) => (
+          <li key={x.url}>
+            <a href={x.url} target="_blank" rel="noreferrer">
+              <span className="grow"><b>{x.title}</b><small>{x.source}</small></span>
+              <Icon name="external" size={16} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  if (card.type === 'gallery') { // pictures found on the internet: open full size inside the app
+    return (
+      <div className="gallery">
+        {(card.items || []).map((x, k) => (
+          <figure key={k}>
+            <ZoomImage className="gallery-open" src={x.thumb} full={x.large || x.thumb} alt={x.title} lazy />
+            {x.page && <a href={x.page} target="_blank" rel="noreferrer" title={x.title}>{x.source || t('source')}</a>}
+          </figure>
+        ))}
+      </div>
     )
   }
   if (card.type === 'file') { // a file Simon made (PDF, Word, table ...)

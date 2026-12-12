@@ -15,7 +15,8 @@ import { micLevel, voiceLevel } from './voice.js'
  * core. When Simon speaks it turns into the orange "Glut" (fire) style with the
  * full core and its HUD rings (a filtered copy of the drawing fades in over the
  * blue one). After he has finished, the core stays full for 10 s, then half;
- * after GLUT_HOLD seconds without speaking the sphere slowly turns blue again
+ * after GLUT_HOLD seconds in which neither Simon nor the user speaks (and Simon is not thinking) the sphere
+ * slowly turns blue again
  * and the core with its HUD fades away (the sample: 30 s, the client: 20 s).
  *
  * Simon's states: speaking = the real voice loudness drives the sphere (as the
@@ -191,7 +192,10 @@ export default function Sphere({ state = 'idle' }) {
       fph += Math.min(0.05, Math.max(0, ms - lastMs) / 1000) * (0.5 + amp * 3.5)
       lastMs = ms
       vis += ((speaking ? 1 : 0) - vis) * 0.05
-      const endT = endRef.current // when Simon has finished
+      // once the fire is on it stays while anybody is active: Simon thinking or the user talking to him;
+      // only GLUT_HOLD s in which neither of them speaks turn it blue again (the client's wish)
+      if (endRef.current >= 0 && (thinking || (st === 'listening' && micLevel() > 0))) endRef.current = performance.now() / 1000
+      const endT = endRef.current // when the last activity ended
       { // the sample's sequence: blue without core -> speaking: Glut with full core -> 10 s after the end the core
         // is half -> until GLUT_HOLD s the Glut stays -> slowly back to blue, the core fades away
         const dE = endT >= 0 ? performance.now() / 1000 - endT : -1

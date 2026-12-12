@@ -77,7 +77,7 @@ export function PasswordInput(props) {
 }
 
 /** A picture that opens full screen; closes with the X, a tap beside it, Escape or the phone's back button. */
-export function ZoomImage({ src, alt, className, lazy = false }) {
+export function ZoomImage({ src, alt, className, lazy = false, full }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return undefined
@@ -99,9 +99,10 @@ export function ZoomImage({ src, alt, className, lazy = false }) {
       </button>
       {open && createPortal(
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={t('openPicture')} onClick={() => setOpen(false)}>
-          <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
+          <img src={full || src} alt={alt} onClick={(e) => e.stopPropagation()}
+               onError={(e) => { if (full && e.currentTarget.src !== new URL(src, window.location.href).href) e.currentTarget.src = src }} />
           <div className="lightbox-actions" onClick={(e) => e.stopPropagation()}>
-            <DownloadButton className="cbtn" url={src} size={22} />
+            <DownloadButton className="cbtn" url={full || src} size={22} />
             <button type="button" className="cbtn" onClick={() => setOpen(false)} aria-label={t('close')} title={t('close')} autoFocus>
               <Icon name="x" size={22} />
             </button>

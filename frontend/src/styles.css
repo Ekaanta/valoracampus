@@ -1256,7 +1256,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
    on the page itself (html), so it also runs behind the phone's status bar without a seam */
 :root[data-theme="dark"] { --bg: #070a13; }
 :root[data-theme="dark"] {
-  background: linear-gradient(90deg, #04060d 0%, #060912 14%, #080c17 30%, #0a0e1b 44%, #0b0f1d 50%,
+  /* the top edge is one even colour, the same as the phone's status bar (theme colour), and fades into the
+     gradient: no visible edge where the status bar ends */
+  background:
+    linear-gradient(to bottom, #070a13 0, #070a13 calc(env(safe-area-inset-top) + 8px), rgba(7, 10, 19, 0) calc(env(safe-area-inset-top) + 150px)) fixed,
+    linear-gradient(90deg, #04060d 0%, #060912 14%, #080c17 30%, #0a0e1b 44%, #0b0f1d 50%,
     #0a0e1b 56%, #080c17 70%, #060912 86%, #04060d 100%) fixed;
   background-color: #070a13;
 }
@@ -1294,3 +1298,35 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .vs-offer .vs-link.pending { color: var(--amber); }
 @keyframes vs-pulse { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .vs-offer .vs-link { animation: none; } }
+
+/* phone turned sideways (low and wide): sphere on the left, name, states and text beside it, so nothing runs
+   into the input box; the quick-action chips step aside */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1199px) {
+  .core.welcome { --ls: clamp(84px, calc(var(--vh0) - 250px), 170px); }
+  .welcome .reactor-stage { flex: 1 1 auto; min-height: 0; flex-direction: row; align-items: center; justify-content: center;
+    gap: 28px; padding: 2px 24px; }
+  .welcome .reactor-frame { flex: none; width: var(--ls); height: var(--ls); min-height: 0; margin: 0; }
+  .welcome .reactor-frame > .reactor { inset: -34%; top: -34%; left: -34%; width: auto; height: auto; transform: none; }
+  .welcome .stage-text { flex: 0 1 auto; width: auto; max-width: min(60%, 520px); align-items: flex-start; text-align: left; gap: 8px; }
+  .welcome .core-name { font-size: 24px; margin: 0; }
+  .welcome .stage-text .pill-row { justify-content: flex-start; }
+  .welcome .voice-strip { text-align: left; align-items: flex-start; }
+  .welcome .welcome-title { font-size: 20px; text-align: left; }
+  .welcome .welcome-sub, .quick { display: none; }
+  .core.welcome .core-body { overflow-y: hidden; } /* the sphere's glow must not make the area scroll */
+}
+
+/* web search sources and pictures from the internet */
+.linklist { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.linklist a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; text-decoration: none;
+  color: var(--ink); background: var(--panel-2); }
+.linklist a:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.linklist .grow { display: flex; flex-direction: column; min-width: 0; }
+.linklist b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linklist small { color: var(--hud-text); font-size: 12px; }
+.linklist .icon { color: var(--ink-3); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; margin: 6px 0; }
+.gallery figure { margin: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gallery-open { display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--panel-2); cursor: zoom-in; }
+.gallery-open img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.gallery figure a { font-size: 11px; color: var(--ink-3); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
