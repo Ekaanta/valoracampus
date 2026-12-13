@@ -20,6 +20,7 @@ HISTORY = 24  # messages of the conversation sent with each request; older ones 
 OLD_MESSAGE_CHARS = 1500  # long earlier answers are shortened in that history
 HISTORY_CHARS = 16000  # all earlier messages together (keeps every request small, so the free limits last for hours)
 DOC_PASSAGES_CHARS = 6000  # passages from the chat's documents that fit the current question
+FULL_DOCS_CHARS = 260_000  # documents of a chat up to this size (a 70-page PDF) go to the AI complete, every time
 TURN_SECONDS = 47  # the server stops a request after 60 s: by then the answer must have started
 
 SYSTEM = """You are {name}, the personal AI assistant of your user, in the spirit of J.A.R.V.I.S.:
@@ -64,8 +65,8 @@ Rules:
 
 
 LANG_RULES = {
-    "de": ("Always answer in natural, fluent German (Hochdeutsch) as a native speaker would, even when "
-           "tool results or memories are in English. Always address the user informally with 'du' "
+    "de": ("Answer in natural, fluent German (Hochdeutsch) as a native speaker would, even when "
+           "tool results or memories are in English; only when the user's message itself is in English, answer in English. Always address the user informally with 'du' "
            "(dich, dir, dein), never with 'Sie', unless the user asks to be addressed formally; then keep using 'Sie'. Write numbers, dates and prices the German way (1.234,56 €; 24. Dezember; 14:30 Uhr)."),
     "en": "Answer in English unless the user writes in another language.",
 }
@@ -90,7 +91,8 @@ VOICE_RULE = ("\n\nThe user asked by voice and will HEAR your answer: reply in a
               "style, and round numbers the way people say them (\"about fifty-five thousand euros\"). Never begin with "
               "phrases like \"One moment\", \"Let me check\" or \"Moment, ich schaue nach\": the app says such a "
               "phrase itself when an answer takes longer. Start directly with the answer; when you need a tool, call "
-              "it without writing anything first.")
+              "it without writing anything first. Never open with praise such as \"Good idea\", \"Good question\", "
+              "\"Gute Idee\" or \"Gute Frage\".")
 
 
 INTERRUPTED = ("\n\nThe user just interrupted your previous spoken answer by talking over you. {heard} "
@@ -198,6 +200,48 @@ def _documents_note(docs: list) -> str:
             f"read_document):\n{lines}")
 
 
+def _documents_full(docs: list) -> str:
+    """The chat's documents complete (they fit): Simon knows every page during the whole chat."""
+    parts = [f"[Document: {f.name} (file id {f.id})]\n{f.text}\n[End of {f.name}]" for f in docs if f.text]
+    if not parts:
+        return ""
+    return ("\n\nDocuments attached in this conversation, COMPLETE (every page). Answer from them exactly; quote "
+            "figures and wording as they stand; when something is not in them, say so:\n\n" + "\n\n".join(parts))
+
+
+NOTES_SYSTEM = ("You keep the short-term memory of ONE conversation between a user and their assistant. Update the "
+                "notes with the new exchange: what the user wants, facts, figures, names, dates, decisions, what was "
+                "found in documents or searches, and open tasks. Keep everything still relevant from the old notes; "
+                "drop small talk. At most 25 short bullet points, in {lang}. Answer with the notes only.")
+
+
+def _notes_note(conversation_id: int) -> str:
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        notes = conv.notes if conv else None
+    return (f"\n\nYour notes on this conversation so far (its short-term memory; rely on them for what was said "
+            f"and found earlier in this chat):\n{notes}") if notes else ""
+
+
+def update_notes(conversation_id: int, user_text: str, answer: str, lang: str) -> None:
+    """After each answer: the chat's notes take in what was just said (a small, cheap model)."""
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        old = (conv.notes if conv else None) or "(none yet)"
+    resp, _ = router.complete([
+        {"role": "system", "content": NOTES_SYSTEM.format(lang="German" if lang == "de" else "English")},
+        {"role": "user", "content": f"Old notes:\n{old}\n\nNew exchange:\nUSER: {(user_text or '')[:3000]}\n"
+                                    f"ASSISTANT: {(answer or '')[:3000]}"},
+    ], light=True, temperature=0)
+    text = (resp.choices[0].message.content or "").strip() if resp.choices else ""
+    if text:
+        with SessionLocal() as s:
+            conv = s.get(Conversation, conversation_id)
+            if conv:
+                conv.notes = text[:5000]
+                s.commit()
+
+
 def _passages(docs: list, question: str, skip: set) -> str:
     """Passages of the chat's earlier documents that fit the current question (so follow-ups work)."""
     out, used = [], 0
@@ -216,7 +260,9 @@ def _passages(docs: list, question: str, skip: set) -> str:
             "use read_document for more]\n" + "\n\n".join(out))
 
 
-def _history(conversation_id: int, user_id: int | None = None, docs: list | None = None) -> list[dict]:
+def _history(conversation_id: int, user_id: int | None = None, docs: list | None = None,
+             full: bool = False) -> list[dict]:
+    """full: the chat's documents are in the instructions complete, so only pictures are added here."""
     with SessionLocal() as s:
         rows = s.scalars(select(Message).where(Message.conversation_id == conversation_id)
                          .order_by(Message.id.desc()).limit(HISTORY)).all()
@@ -235,10 +281,14 @@ def _history(conversation_id: int, user_id: int | None = None, docs: list | None
             ids = [f["id"] for f in named]
             with SessionLocal() as s:
                 found = s.scalars(select(Attachment).where(Attachment.id.in_(ids), Attachment.user_id == user_id)).all()
-            text += files.context_block(sorted(found, key=lambda f: ids.index(f.id)), question=question)
+            found = [f for f in found if f.kind == "image"] if full else found
+            if found:
+                text += files.context_block(sorted(found, key=lambda f: ids.index(f.id)), question=question)
+            if full and len(found) < len(named):
+                text += "\n[Attached: " + ", ".join(f["name"] for f in named if f.get("kind") != "image") + "]"
         elif named:
             text += "\n[Attached earlier: " + ", ".join(f["name"] for f in named) + "]"
-        if i == len(rows) - 1 and m.role == "user" and docs and question:
+        if i == len(rows) - 1 and m.role == "user" and docs and question and not full:
             shown = {f["id"] for f in named} if named and with_files and m is with_files[-1] else set()
             text += _passages(docs, question, shown)
         out.append({"role": m.role, "content": text})
@@ -355,9 +405,11 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
     quick = route.classify(user_text or "", has_documents=bool(docs))
     yield {"type": "route", **quick}
     tool_list = None if quick["route"] == "direct" else schemas()
+    full = bool(docs) and sum(len(d.text or "") for d in docs) <= FULL_DOCS_CHARS
     system = (_system_prompt(lang, spoken, user_id, user_name, username) + _summary_note(conversation_id)
-              + _documents_note(docs) + _interrupted_note(interrupted))
-    messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id, docs)
+              + _notes_note(conversation_id) + (_documents_full(docs) if full else _documents_note(docs))
+              + _interrupted_note(interrupted))
+    messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id, docs, full)
     ctx = ToolContext(conversation_id=conversation_id, user_message=user_text, turn_started_at=turn_started,
                       language=lang, user_id=user_id)
     answer, cards, provider = "", [], None
@@ -466,6 +518,10 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
             memory.extract_and_store(user_text, answer, lang, user_id)
         except Exception as err:
             log_activity("memory_error", f"{type(err).__name__}: {err}", user_id=user_id)
+        try:
+            update_notes(conversation_id, user_text, answer, lang)
+        except Exception as err:
+            log_activity("memory_error", f"notes: {type(err).__name__}: {err}", user_id=user_id)
         try:
             update_summary(conversation_id, lang)
         except Exception as err:
