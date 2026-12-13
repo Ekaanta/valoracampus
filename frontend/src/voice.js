@@ -343,7 +343,7 @@ export async function ttsBuffer(text, lang) {
 // (the server's quick check names it at once, a tool the AI starts names it more exactly)
 const FILLERS = {
   de: {
-    general: ['Moment.', 'Einen Augenblick.', 'Mal sehen.', 'Gute Frage, einen Moment.'],
+    general: ['Moment.', 'Einen Augenblick.', 'Mal sehen.', 'Ich schaue kurz nach.'],
     weather: ['Ich schaue kurz nach dem Wetter.', 'Moment, ich hole die Wettervorhersage.', 'Ich prüfe kurz das Wetter.'],
     price: ['Ich schaue mir die aktuellen Kurse an.', 'Moment, ich hole die aktuellen Preise.', 'Ich prüfe kurz den Kurs.'],
     news: ['Ich schaue, was es Neues gibt.', 'Moment, ich hole die Nachrichten.'],
@@ -359,7 +359,7 @@ const FILLERS = {
     briefing: ['Ich stelle dein Briefing zusammen.', 'Moment, ich sammle alles für dich.'],
   },
   en: {
-    general: ['One moment.', 'Just a second.', 'Let me see.', 'Good question, one moment.'],
+    general: ['One moment.', 'Just a second.', 'Let me see.', 'Let me check.'],
     weather: ['Let me check the weather.', 'One moment, getting the forecast.', 'Checking the weather.'],
     price: ['Let me check the latest prices.', 'One moment, getting the current rates.'],
     news: ['Let me see what is new.', 'One moment, getting the news.'],

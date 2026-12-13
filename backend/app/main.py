@@ -746,9 +746,18 @@ async def stt(file: UploadFile = File(...), language: str | None = Form(None), u
     data = await file.read()
     # German and English as before; the interpreter also sends its other languages
     lang = language if language in LANGUAGES else settings.lang(language)
+    name = file.filename or "audio.webm"
+    if lang in ("de", "en"):
+        # the user may speak German or English whatever the app's language: Whisper finds out which one; only
+        # when it guesses a third language (short or unclear speech) is it asked again in the app's language
+        result = await asyncio.to_thread(client.audio.transcriptions.create, model=settings.stt_model,
+                                         file=(name, data), response_format="verbose_json")
+        heard = str(getattr(result, "language", "") or "").lower()
+        if heard in ("german", "english", "de", "en"):
+            return {"text": result.text, "language": "de" if heard.startswith(("de", "ge")) else "en"}
     result = await asyncio.to_thread(client.audio.transcriptions.create, model=settings.stt_model,
-                                     file=(file.filename or "audio.webm", data), language=lang)
-    return {"text": result.text}
+                                     file=(name, data), language=lang)
+    return {"text": result.text, "language": lang}
 
 
 class TranslateIn(BaseModel):
