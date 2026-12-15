@@ -11,6 +11,7 @@
  *      (MP4 where the browser can write it, otherwise WebM) to watch and download.
  * Everything here is free; nothing is uploaded except the picture prompts.
  * ========================================================================== */
+import { t } from './i18n.js'
 import { api } from './api.js'
 import { audioContext, ttsBuffer } from './voice.js'
 
@@ -55,6 +56,8 @@ export function startVideo(card) {
         urls.push(img ? url : null)
         emit({ done: i + 1, pictures: pictures.map((p) => p?.src || null) })
       }
+      // no picture at all (every free picture service busy or out of free time): no empty video, a clear message
+      if (!pictures.some(Boolean)) throw new Error(t('videoNoPictures'))
       emit({ state: 'voice' })
       const audio = await voices
       // AI motion: every picture becomes a short video clip (free LTX-Video). A scene without a clip keeps

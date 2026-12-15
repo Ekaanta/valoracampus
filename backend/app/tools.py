@@ -619,18 +619,20 @@ def _create_talking_video(args: dict, ctx: ToolContext) -> dict:
               f"and well lit, mouth closed, head and shoulders, natural light, sharp focus, 4k")
     made = media.generate_image(prompt, "portrait")
     if not made:
-        return {"error": "No free picture service is reachable right now. Ask the user to try again in a minute."}
+        return {"error": "The free picture services are busy or used up for today, so the person's picture could not be "
+                         "made. Tell the user honestly and suggest trying again later."}
     data, mime, service = made
     key = secrets.token_urlsafe(18)
     with SessionLocal() as s:
         s.add(Picture(key=key, user_id=ctx.user_id, prompt=prompt[:2000], mime=mime, data=data))
         s.commit()
+    picture = f"/api/media/{key}"
     lang = str(args.get("language") or ctx.language or "de")[:2].lower()
     female = str(args.get("gender") or "female").lower() != "male"
     voice = {("de", True): "de-DE-KatjaNeural", ("de", False): "de-DE-ConradNeural",
              ("en", True): "en-US-JennyNeural", ("en", False): "en-US-GuyNeural"}.get((lang, female), "de-DE-KatjaNeural")
     ctx.ui.append({"type": "talk", "id": secrets.token_hex(6), "title": str(args.get("title") or "Video")[:80],
-                   "picture": f"/api/media/{key}", "script": script, "lang": lang, "voice": voice})
+                   "picture": picture, "prompt": prompt, "script": script, "lang": lang, "voice": voice})
     log_activity("talking_video_planned", f"Talking video: {args.get('title') or person}", user_id=ctx.user_id)
     seconds = round(len(script.split()) / 2.4)
     return {"shown_to_user": True, "about_seconds": seconds,
