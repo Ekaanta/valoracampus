@@ -12,6 +12,7 @@ about one picture per minute). The picture is kept in the database and shown in 
 from __future__ import annotations
 
 import base64
+import io
 import random
 import re
 import time
@@ -143,6 +144,24 @@ def generate_image(prompt: str, shape: str = "square") -> tuple[bytes, str, str]
             log_activity("image_fallback", f"OVHcloud image model answered {r.status_code}")
         except Exception as err:
             log_activity("image_fallback", f"OVHcloud image model not reachable ({type(err).__name__})")
+    # Last resort, when every other free service is busy or out of free time: Pollinations without a key. It
+    # stamps a small "pollinations.ai" in the bottom corner, so the picture is made a little taller and that
+    # strip is cut off: pictures from Simon never carry a watermark.
+    try:
+        extra = max(48, round(h * 0.08))
+        r = httpx.get(f"https://image.pollinations.ai/prompt/{quote(prompt)}", timeout=45, follow_redirects=True,
+                      params={"width": w, "height": h + extra, "nologo": "true", "seed": random.randint(1, 10**9)})
+        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) > 4000:
+            from PIL import Image
+            img = Image.open(io.BytesIO(r.content)).convert("RGB")
+            cut = round(img.height * extra / (h + extra))
+            img = img.crop((0, 0, img.width, img.height - cut))
+            out = io.BytesIO()
+            img.save(out, "JPEG", quality=90)
+            return out.getvalue(), "image/jpeg", "Pollinations (FLUX)"
+        log_activity("image_fallback", f"Pollinations answered {r.status_code}")
+    except Exception as err:
+        log_activity("image_fallback", f"Pollinations not reachable ({type(err).__name__})")
     return None
 
 

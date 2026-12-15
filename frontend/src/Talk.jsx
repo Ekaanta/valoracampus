@@ -66,7 +66,7 @@ function startJob(card) {
   ;(async () => {
     const auth = { Authorization: `Bearer ${getToken() || ''}` }
     let picture
-    try { picture = await (await fetch(card.picture)).blob() } catch { job.error = 'picture'; update(); return }
+    try { picture = await (await fetch(card.picture)).blob() } catch { job.error = 'failed'; update(); return }
     for (let i = 0; i < job.parts.length; i++) {
       const part = job.parts[i]
       part.state = 'voice'; update()
