@@ -98,7 +98,7 @@ TOOL_KINDS = {
     "get_weather": "weather", "get_crypto": "price", "get_stock": "price", "convert_currency": "price",
     "prepare_crypto_trade": "price", "get_news": "news", "web_search": "search", "read_webpage": "search",
     "wikipedia": "search", "wiki": "search", "search_memory": "search", "create_image": "image", "search_images": "photos",
-    "create_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
+    "create_video": "video", "create_talking_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
     "create_event": "calendar", "create_reminder": "calendar", "list_reminders": "calendar",
     "cancel_reminder": "calendar", "draft_email": "email", "morning_briefing": "briefing",
 }

@@ -224,6 +224,12 @@ WEATHER_CODES = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "over
                  75: "heavy snow", 77: "snow grains", 80: "rain showers", 81: "rain showers", 82: "violent showers",
                  85: "snow showers", 86: "snow showers", 95: "thunderstorm", 96: "thunderstorm with hail",
                  99: "thunderstorm with hail"}
+WEATHER_DE = {"clear sky": "klar", "mainly clear": "überwiegend klar", "partly cloudy": "teils bewölkt", "overcast": "bedeckt",
+              "fog": "Nebel", "light drizzle": "leichter Nieselregen", "drizzle": "Nieselregen", "heavy drizzle": "starker Nieselregen",
+              "light rain": "leichter Regen", "rain": "Regen", "heavy rain": "starker Regen", "freezing rain": "gefrierender Regen",
+              "light snow": "leichter Schnee", "snow": "Schnee", "heavy snow": "starker Schnee", "snow grains": "Schneegriesel",
+              "rain showers": "Regenschauer", "violent showers": "heftige Schauer", "snow showers": "Schneeschauer",
+              "thunderstorm": "Gewitter", "thunderstorm with hail": "Gewitter mit Hagel"}
 
 
 @tool("get_weather", "Current weather and daily forecast for a city (default: the user's city).",
@@ -243,6 +249,14 @@ def _weather(args: dict, ctx: ToolContext) -> dict:
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
     }).json()
     cur, d = data["current"], data["daily"]
+    # shown in the chat (and in voice mode in a window): today and the next days
+    ctx.ui.append({"type": "weather", "place": place["name"], "temp": round(cur["temperature_2m"]),
+                   "feels": round(cur["apparent_temperature"]), "code": cur["weather_code"],
+                   "conditions": (lambda c: WEATHER_DE.get(c, c) if ctx.language == "de" else c)(WEATHER_CODES.get(cur["weather_code"], "")),
+                   "wind": round(cur["wind_speed_10m"]),
+                   "days": [{"date": d["time"][i], "min": round(d["temperature_2m_min"][i]),
+                             "max": round(d["temperature_2m_max"][i]), "rain": d["precipitation_probability_max"][i],
+                             "code": d["weather_code"][i]} for i in range(len(d["time"]))]})
     return {
         "place": f"{place['name']}, {place.get('country', '')}",
         "now": {"temp_c": cur["temperature_2m"], "feels_like_c": cur["apparent_temperature"],
@@ -578,8 +592,56 @@ def _create_file(args: dict, ctx: ToolContext) -> dict:
                     "do not repeat its content."}
 
 
+@tool("create_talking_video",
+      "Make a video of a PERSON WHO SPEAKS a text, with lip-synced mouth movement (free): e.g. 'a woman on the beach "
+      "who says the following'. Use it whenever someone in the video should talk. Write the person and the place "
+      "in English for the picture, and the script in the language the user wants spoken (exactly the words to be "
+      "said; for 'three minutes' about 400 words). The app makes the picture, the voice and the lip sync.",
+      {"person": {"type": "string", "description": "English: who speaks, e.g. 'a young woman with long brown hair, summer dress'"},
+       "setting": {"type": "string", "description": "English: where, e.g. 'on a sunny beach, sea behind her'"},
+       "script": {"type": "string", "description": "the exact words the person says"},
+       "gender": {"type": "string", "enum": ["female", "male"]},
+       "language": {"type": "string", "description": "language of the script: de or en (default: the user's)"},
+       "title": {"type": "string", "description": "short title"}},
+      ["person", "script"])
+def _create_talking_video(args: dict, ctx: ToolContext) -> dict:
+    import secrets
+
+    from . import media
+    from .db import Picture
+    script = " ".join(str(args.get("script") or "").split())[:6000]
+    if len(script) < 3:
+        return {"error": "Write the script: the exact words the person says."}
+    person = str(args.get("person") or "a person").strip()[:300]
+    setting = str(args.get("setting") or "").strip()[:300]
+    # a clear, frontal face is what the lip sync needs
+    prompt = (f"Photorealistic portrait photo of {person}, {setting}, looking straight into the camera, face fully visible "
+              f"and well lit, mouth closed, head and shoulders, natural light, sharp focus, 4k")
+    made = media.generate_image(prompt, "portrait")
+    if not made:
+        return {"error": "No free picture service is reachable right now. Ask the user to try again in a minute."}
+    data, mime, service = made
+    key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=key, user_id=ctx.user_id, prompt=prompt[:2000], mime=mime, data=data))
+        s.commit()
+    lang = str(args.get("language") or ctx.language or "de")[:2].lower()
+    female = str(args.get("gender") or "female").lower() != "male"
+    voice = {("de", True): "de-DE-KatjaNeural", ("de", False): "de-DE-ConradNeural",
+             ("en", True): "en-US-JennyNeural", ("en", False): "en-US-GuyNeural"}.get((lang, female), "de-DE-KatjaNeural")
+    ctx.ui.append({"type": "talk", "id": secrets.token_hex(6), "title": str(args.get("title") or "Video")[:80],
+                   "picture": f"/api/media/{key}", "script": script, "lang": lang, "voice": voice})
+    log_activity("talking_video_planned", f"Talking video: {args.get('title') or person}", user_id=ctx.user_id)
+    seconds = round(len(script.split()) / 2.4)
+    return {"shown_to_user": True, "about_seconds": seconds,
+            "note": "The app now records the voice and makes the lip-synced video from the picture (free service; "
+                    "roughly one to two minutes per 30 seconds of video; long videos come in parts). Tell the user "
+                    "that briefly. Do not repeat the script."}
+
+
 @tool("create_video",
-      "Produce a short AI video with a spoken voice-over and subtitles (a reel, clip, advertisement, story or "
+      "Produce a short AI video with a spoken voice-over and subtitles (nobody speaks on screen: for a person who "
+      "talks into the camera use create_talking_video) (a reel, clip, advertisement, story or "
       "explainer). The app makes one AI picture per scene, turns each picture into a real AI video clip (moving "
       "scene), records the voice and renders the video file; it takes one to three minutes. Write the scenes "
       "yourself: for a short clip (about 10 to 15 seconds, the default) 2 or 3 scenes, for a longer explainer up to "
@@ -626,7 +688,11 @@ def _news(args: dict, ctx: ToolContext) -> dict:
     for it in ET.fromstring(r.content).findall(".//item")[:10]:
         items.append({"title": it.findtext("title"), "source": it.findtext("source"), "published": it.findtext("pubDate"),
                       "link": it.findtext("link")})
-    return {"topic": args.get("topic") or "top stories", "headlines": items}
+    if items:  # the headlines as links to open
+        ctx.ui.append({"type": "links", "items": [{"title": (x["title"] or "")[:140], "url": x["link"], "source": x["source"] or ""}
+                                                  for x in items[:6] if (x["link"] or "").startswith("http")]})
+    return {"topic": args.get("topic") or "top stories", "headlines": items,
+            "note": "The headlines are shown to the user as links. Summarise the most important ones briefly."}
 
 
 @tool("wikipedia", "Look up a topic in Wikipedia (facts about people, places, history, science).",
@@ -640,6 +706,13 @@ def _wikipedia(args: dict, ctx: ToolContext) -> dict:
         return {"error": "Nothing found in Wikipedia"}
     title = hits[0]["title"]
     page = HTTP.get(f"{base}/api/rest_v1/page/summary/{quote_plus(title.replace(' ', '_'))}").json()
+    url = page.get("content_urls", {}).get("desktop", {}).get("page")
+    picture = (page.get("originalimage") or page.get("thumbnail") or {}).get("source")
+    if picture:  # the article's picture, to look at
+        ctx.ui.append({"type": "gallery", "query": title, "items": [{"thumb": (page.get("thumbnail") or {}).get("source") or picture,
+                       "large": picture, "title": title, "page": url, "source": "Wikipedia"}]})
+    if url:
+        ctx.ui.append({"type": "links", "items": [{"title": title, "url": url, "source": f"{lang}.wikipedia.org"}]})
     return {"title": title, "summary": page.get("extract", "")[:2500], "url": page.get("content_urls", {}).get("desktop", {}).get("page"),
             "other_matches": [h["title"] for h in hits[1:]]}
 

@@ -1334,3 +1334,42 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .gallery-open { display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--panel-2); cursor: zoom-in; }
 .gallery-open img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
 .gallery figure a { font-size: 11px; color: var(--ink-3); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* voice mode: what Simon shows (chart, pictures, links, file ...) opens in a window in the sphere's place */
+.card-stage { display: flex; }
+.card-window { position: absolute; inset: 0 0 0 0; overflow-y: auto; overscroll-behavior: contain; padding: 52px 12px 12px;
+  border-radius: 20px; background: color-mix(in srgb, var(--panel-solid) 92%, transparent); box-shadow: 0 22px 50px -24px rgba(0, 0, 0, .7);
+  display: flex; flex-direction: column; gap: 10px; animation: fadein .2s ease-out; }
+.card-window > * { margin: 0; flex: none; }
+.card-stage .pic-actions .cbtn { background: var(--panel-2); }
+
+/* weather: now and the next days */
+.weathercard { margin: 6px 0; padding: 14px; border-radius: 16px; background: var(--panel-2); display: grid; gap: 12px; }
+.wc-now { display: flex; align-items: center; gap: 12px; }
+.wc-icon { color: var(--accent); display: grid; }
+.wc-temp { font: 300 40px/1 var(--sans); color: var(--ink); }
+.wc-now .grow { display: flex; flex-direction: column; min-width: 0; }
+.wc-now b { font-weight: 600; }
+.wc-now small { color: var(--ink-2); font-size: 13px; }
+.wc-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.wc-days > div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink-2); }
+.wc-days small { font-size: 11px; color: var(--ink-3); }
+.wc-days b { font-size: 14px; color: var(--ink); }
+.wc-days .wc-rain { color: var(--hud-text); }
+
+/* a talking video (lip sync): picture while it is made, then the video part by part */
+.talkcard { margin: 6px 0; padding: 12px; border-radius: 16px; background: var(--panel-2); display: grid; gap: 10px; }
+.talk-head { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.talk-head small { color: var(--ink-3); font: 500 11px var(--mono); letter-spacing: .08em; }
+.talkcard video, .talk-wait { width: 100%; max-height: 52vh; aspect-ratio: 3 / 4; border-radius: 12px; background: #000; object-fit: contain; }
+.talk-wait { position: relative; background-size: cover; background-position: center; display: flex; align-items: flex-end; }
+.talk-wait span { width: 100%; padding: 10px 12px; font-size: 13px; color: #fff; border-radius: 0 0 12px 12px;
+  background: linear-gradient(to top, rgba(0, 0, 0, .75), transparent); }
+.talk-bar { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.talk-bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.talk-error { margin: 0; font-size: 13px; color: var(--amber); }
+.talk-parts { display: flex; align-items: center; gap: 6px; }
+.talk-parts button { width: 30px; height: 30px; border-radius: 50%; font: 600 12px var(--mono); color: var(--ink-2);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.talk-parts button.on { color: var(--on-accent); background: var(--accent); }
