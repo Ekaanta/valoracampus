@@ -13,6 +13,7 @@ import Chart from './Chart.jsx'
 import Sphere from './Sphere.jsx'
 import Icon from './icons.jsx'
 import VideoStudio from './VideoStudio.jsx'
+import TalkCard from './Talk.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
 import { DownloadButton, PasswordInput, VoiceDebug, ZoomImage } from './controls.jsx'
@@ -658,7 +659,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
-        else if (['chart', 'link', 'links', 'gallery', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'links', 'gallery', 'weather', 'talk', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
@@ -1168,6 +1169,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const video = voiceView && !empty ? lastAi?.cards?.find((c) => c.type === 'video') : null
   const showVideo = video && video.id !== hiddenPic
   const showPic = !showVideo && picture && picture.url !== hiddenPic
+  // everything else Simon shows (a chart, pictures from the internet, links, a file, the weather, an approval ...)
+  // opens in a window where the sphere is, right in voice mode; the X brings the sphere back
+  const shownCards = voiceView && !empty ? (lastAi?.cards || []).filter((c) => c.type !== 'image' && c.type !== 'video') : []
+  const cardsKey = lastAi ? `cards-${lastAi.id || lastAi.created_at}` : ''
+  const showCards = !showVideo && !showPic && shownCards.length > 0 && cardsKey !== hiddenPic
   const inTopBar = phone && !(empty || voiceMode)
   const miniStatus = (
     <div className="mini-status">
@@ -1205,6 +1211,17 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                 </button>
               </div>
             </div>
+          ) : showCards ? (
+            <div className="pic-stage card-stage">
+              <div className="card-window">
+                {shownCards.map((c, k) => <Card key={k} card={c} onDecide={(id, v) => decide(messages.lastIndexOf(lastAi), id, v)} />)}
+              </div>
+              <div className="pic-actions">
+                <button type="button" className="cbtn" onClick={() => setHiddenPic(cardsKey)} aria-label={t('backToSphere')} title={t('backToSphere')}>
+                  <Icon name="x" size={22} />
+                </button>
+              </div>
+            </div>
           ) : showPic ? (
             <div className="pic-stage">
               <ZoomImage className="pic-frame" src={picture.url} alt={picture.prompt || ''} />
@@ -1229,7 +1246,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={(menuFolded && narrow) || !roomy ? 1 : 3} onOpenText={toText} />
+                          greet={empty ? greetText : ''} lines={(menuFolded && narrow) || !roomy ? 1 : 3} onOpenText={toText}
+                          cardsShown={showCards} onShowCards={() => setHiddenPic(null)} />
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
@@ -1411,7 +1429,7 @@ function windowFrom(text, from) {
  * lines). The lines have a fixed height, so nothing moves while the text changes. While Simon speaks
  * the window follows his voice (estimated from his speaking pace); afterwards it shows the end of his answer.
  */
-function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpenText }) {
+function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpenText, cardsShown, onShowCards }) {
   const box = useRef(null)
   const [perLine, setPerLine] = useState(40) // characters that fit in one line
   const [, tick] = useState(0)
@@ -1456,14 +1474,15 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
   // his line asks whether to see it, with a bold link that opens the text mode
   const kind = pending ? 'Approval' : cards.some((c) => c.type === 'chart') ? 'Chart'
     : cards.some((c) => c.type === 'file') ? 'File' : cards.length ? 'Other' : ''
-  const offer = kind && orb !== 'speaking' && orb !== 'thinking' && !lastAi?.error && !interim
+  // the window above already shows it; only when it was closed does the line offer to show it again
+  const offer = kind && !cardsShown && orb !== 'speaking' && orb !== 'thinking' && !lastAi?.error && !interim
   return (
     <div ref={box} className={`voice-strip lines-${lines}${greet && !lastUser ? ' greet' : ''}`} aria-live="polite">
       <p className={interim ? 'vs-user live' : 'vs-user'}>{interim || lastUser?.content || ' '}</p>
       {offer ? (
         <p className="vs-simon vs-offer">
           {t(`see${kind}Before`)}
-          <button type="button" className={pending ? 'vs-link pending' : 'vs-link'} onClick={onOpenText}>{t(`see${kind}`)}</button>
+          <button type="button" className={pending ? 'vs-link pending' : 'vs-link'} onClick={onShowCards || onOpenText}>{t(`see${kind}`)}</button>
           {t(`see${kind}After`)}
         </p>
       ) : <p className="vs-simon">{simon || hint}</p>}
@@ -1667,6 +1686,7 @@ function Card({ card, onDecide }) {
   if (card.type === 'email') return <EmailCard card={card} />
   if (card.type === 'event') return <EventCard card={card} />
   if (card.type === 'video') return <VideoStudio card={card} />
+  if (card.type === 'talk') return <TalkCard card={card} />
   if (card.type === 'image') { // a picture Simon created
     return (
       <figure className="imgcard">
@@ -1676,6 +1696,25 @@ function Card({ card, onDecide }) {
           <DownloadButton className="btn small" url={card.url} size={14} label />
         </figcaption>
       </figure>
+    )
+  }
+  if (card.type === 'weather') { // the weather now and the next days
+    const icon = (c) => (c <= 1 ? 'sun' : c <= 48 ? 'cloud' : c <= 67 || (c >= 80 && c <= 82) ? 'rain' : c <= 77 || c === 85 || c === 86 ? 'snow' : 'storm')
+    const day = (d) => new Date(`${d}T12:00`).toLocaleDateString(locale(), { weekday: 'short' })
+    return (
+      <div className="weathercard">
+        <div className="wc-now">
+          <span className="wc-icon" aria-hidden="true"><Icon name={icon(card.code)} size={34} /></span>
+          <span className="wc-temp">{card.temp}°</span>
+          <span className="grow"><b>{card.place}</b><small>{card.conditions} · {t('feels')} {card.feels}° · {card.wind} km/h</small></span>
+        </div>
+        <div className="wc-days">
+          {(card.days || []).map((d) => (
+            <div key={d.date}><small>{day(d.date)}</small><Icon name={icon(d.code)} size={20} />
+              <b>{d.max}°</b><small>{d.min}°</small><small className="wc-rain">{d.rain ?? 0}%</small></div>
+          ))}
+        </div>
+      </div>
     )
   }
   if (card.type === 'links') { // the sources of a web search: links that open in the browser

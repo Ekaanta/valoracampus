@@ -722,6 +722,22 @@ async def video_clip(body: ClipIn, user: User = Depends(current_user)):
     return {"url": f"/api/media/{new_key}", "service": service}
 
 
+@app.post("/api/media/upload")
+async def media_upload(file: UploadFile = File(...), name: str = Form(""), user: User = Depends(current_user)):
+    """A video the app made (talking video): kept in My files like Simon's pictures."""
+    data = await file.read()
+    if len(data) > files.MAX_BYTES:
+        raise HTTPException(413, "The video is too big (at most 4 MB per part)")
+    mime = (file.content_type or "video/mp4").split(";")[0]
+    if not mime.startswith(("video/", "image/")):
+        raise HTTPException(400, "Only videos and pictures")
+    key = secrets.token_urlsafe(18)
+    with SessionLocal() as s:
+        s.add(Picture(key=key, user_id=user.id, prompt=(name or "Video")[:2000], mime=mime, data=data))
+        s.commit()
+    return {"url": f"/api/media/{key}", "key": key}
+
+
 @app.get("/api/media/{key}")
 def media_file(key: str):
     """A picture Simon created (public by its unguessable key, so it also works in <img> and downloads)."""
