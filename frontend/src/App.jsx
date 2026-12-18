@@ -5,7 +5,7 @@ import {
   MIC, audioRunning, createSpeaker, duck, hush, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
   voicePrefs, withoutEcho, talkOverOn, echoOfAnswer, vlog, voiceDebug,
 } from './voice.js'
-import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
+import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel, VoicePanel } from './panels.jsx'
 import { Brain, Feed, Panel, ProviderList, Sessions, Telemetry } from './hud.jsx'
 import { currentLang, locale, plural, speechLang, t, useLang } from './i18n.js'
 import { useTheme } from './theme.js'
@@ -16,7 +16,7 @@ import VideoStudio from './VideoStudio.jsx'
 import TalkCard from './Talk.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
-import { PromptEditor, PromptPills, promptLabel, usePrompts } from './Prompts.jsx'
+import { PresetsChip, PromptEditor, PromptPills, promptLabel, usePrompts } from './Prompts.jsx'
 import { DownloadButton, PasswordInput, VoiceDebug, ZoomImage } from './controls.jsx'
 
 export default function App() {
@@ -322,7 +322,7 @@ function Shell() {
               </button>
             ))}
             <p className="drawer-title">{t('menu')}</p>
-            {[...TABS, ['files', 'filesTitle', 'file'], ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
+            {[...TABS, ['files', 'filesTitle', 'file'], ['voice', 'voiceLabel', 'speaker'], ...(me?.role === 'admin' ? [['admin', 'adminTitle', 'gear']] : [])].map(([k, label, icon]) => (
               <button key={k} className={view === k ? 'drawer-item on' : 'drawer-item'} onClick={() => { setView(k); setDrawer(false) }}>
                 <Icon name={icon} size={20} /><span>{t(label)}</span>
               </button>
@@ -371,6 +371,7 @@ function Shell() {
           {view === 'systems' && <SystemsPanel onBack={back} providers={providers} stats={stats} />}
           {view === 'account' && <AccountPanel me={me} onMe={setMe} onBack={back} onAdmin={() => setView('admin')} onFiles={() => setView('files')} />}
           {view === 'files' && <FilesPanel onBack={back} />}
+          {view === 'voice' && <VoicePanel voices={voices} onBack={back} />}
           {view === 'admin' && me?.role === 'admin' && (
             <AdminPanel me={me} onBack={back} onSettingsChanged={() => api('/voices').then(setVoices).catch(() => {})} />
           )}
@@ -1422,7 +1423,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
                     aria-pressed={looking} aria-label={looking ? t('lookClose') : t('look')} title={looking ? t('lookClose') : t('look')}>
               <Icon name="camera" size={22} />
             </button>
-            <VoiceChip voices={voices} onPreview={() => speakAgain(t('voiceSample'))} />
+            <PresetsChip prompts={prompts} onOpen={setEditing} />
             <span className="grow" />
             {(voiceView || talk || muted) && ( /* Simon's listening: mute / unmute */
               <button type="button" className={muted ? 'cbtn muted' : 'cbtn'} onClick={toggleMute}

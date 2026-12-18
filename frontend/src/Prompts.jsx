@@ -7,9 +7,9 @@ import Icon from './icons.jsx'
 /* Simon's three prompts. Session Setup: how he works in this chat. Personality and Behavior: how he is and acts
    for this user, in every chat. The user writes them here, or simply tells Simon (he saves them himself). */
 export const PROMPT_KINDS = [
-  { kind: 'setup', icon: 'sliders', label: 'pSetup', hint: 'pSetupHint' },
-  { kind: 'personality', icon: 'faceScan', label: 'pPersonality', hint: 'pPersonalityHint' },
-  { kind: 'behavior', icon: 'bolt', label: 'pBehavior', hint: 'pBehaviorHint' },
+  { kind: 'setup', icon: 'sliders', label: 'pSetup', setup: 'pSetup', hint: 'pSetupHint' },
+  { kind: 'personality', icon: 'faceScan', label: 'pPersonality', setup: 'pPersonalitySetup', hint: 'pPersonalityHint' },
+  { kind: 'behavior', icon: 'bolt', label: 'pBehavior', setup: 'pBehaviorSetup', hint: 'pBehaviorHint' },
 ]
 export const promptLabel = (kind) => t(PROMPT_KINDS.find((p) => p.kind === kind)?.label || 'pSetup')
 
@@ -62,10 +62,10 @@ export function PromptEditor({ kind, prompts, convId, onSaved, onClose }) {
   }
   return createPortal(
     <div className="prompt-sheet-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form className="prompt-sheet" role="dialog" aria-modal="true" aria-label={t(info.label)}
+      <form className="prompt-sheet" role="dialog" aria-modal="true" aria-label={t(info.setup)}
             onSubmit={(e) => { e.preventDefault(); save(text) }}>
         <div className="prompt-sheet-head">
-          <b><Icon name={info.icon} size={18} /> {t(info.label)}</b>
+          <b><Icon name={info.icon} size={18} /> {t(info.setup)}</b>
           <button type="button" className="plain-x" onClick={onClose} aria-label={t('close')} title={t('close')}><Icon name="x" size={22} /></button>
         </div>
         <p className="prompt-sheet-hint">{t(info.hint)}</p>
@@ -84,5 +84,39 @@ export function PromptEditor({ kind, prompts, convId, onSaved, onClose }) {
       </form>
     </div>,
     document.body,
+  )
+}
+
+/** The PRESETS button in the input box (in place of the voice button): the three setups, any time in a session. */
+export function PresetsChip({ prompts, onOpen }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <div className="voice-chip-wrap" ref={wrap}>
+      <button type="button" className="voice-chip" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={t('presets')} title={t('presets')}>
+        <Icon name="sliders" size={22} className="vc-ic" /><span>{t('presets')}</span><Icon name={open ? 'chevDown' : 'chevUp'} size={13} className="vc-chev" />
+      </button>
+      {open && (
+        <div className="voice-menu presets-menu" role="dialog" aria-label={t('presets')}>
+          <p className="vm-title">{t('presets')}</p>
+          <div className="vm-list">
+            {PROMPT_KINDS.map((p) => (
+              <button type="button" key={p.kind} className={prompts[p.kind] ? 'set' : ''} onClick={() => { setOpen(false); onOpen(p.kind) }}>
+                <Icon name={p.icon} size={17} />
+                <span className="pm-text"><b>{t(p.setup)}</b><small>{prompts[p.kind] || t('pNotSet')}</small></span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
