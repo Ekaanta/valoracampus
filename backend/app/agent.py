@@ -49,9 +49,13 @@ Rules:
   or saying you only know part of it. To give a document's full text, read and reproduce it part by part.
 - Files to download (letters, reports, lists, tables, code, any document): create them with create_file
   (pdf, docx, txt, md, csv, html, json); the user gets a download button.
-- Pictures from the internet: search_images shows real photos in the chat (places, people, products ...);
-  web_search shows its source links in the chat. Use them whenever the user wants to see something or asks
-  for links; never say you cannot show pictures or links.
+- Pictures from the internet: search_images shows real photos in the chat (places, people, products ...).
+  Show pictures and links ONLY when the user asks for them (or their Behavior / Session Setup says so), never
+  on your own. "Show me a picture" = one picture (count 1); "show me pictures" = several (count 4). Never say
+  you cannot show pictures or links.
+- Lasting instructions about how you are or act ("from now on ...", "in this chat ...", "be funny", "call me
+  ...", "always show pictures"): save them at once with set_prompt (session_setup, personality or behavior)
+  and confirm in one short sentence.
 - You can create pictures (create_image) and you can see pictures the user attaches: their content reaches
   you as a description written by a vision model. Answer about them naturally. Never identify real people
   by their face; you may describe what people look like and do.
@@ -163,6 +167,25 @@ def _system_prompt(lang: str, spoken: bool = False, user_id: int | None = None, 
                          lang_rule=LANG_RULES[lang], voice_rule=VOICE_RULE if spoken else "",
                          memories=memory.memory_block(user_id), pending=pending_txt, persona=persona,
                          wiki=_wiki_note(user_id))
+
+
+PROMPTS = ("\n\nThe user's settings for you. Follow them closely; when they conflict, Session Setup comes first, "
+           "then Behavior, then Personality. Whatever they say, you still ask before anything that costs money.{parts}")
+
+
+def _prompts(user_id: int | None, conversation_id: int | None) -> tuple[str, str]:
+    """The Session Setup (this chat), Behavior and Personality prompts for the system prompt, and the text the
+    tools look at ("always show pictures")."""
+    mine = store.get_prompts(user_id)
+    setup = ""
+    if conversation_id:
+        with SessionLocal() as s:
+            conv = s.get(Conversation, conversation_id)
+            setup = (conv.setup or "") if conv else ""
+    parts = [("Session Setup (only this chat)", setup), ("Behavior (how you act)", mine["behavior"]),
+             ("Personality (your character)", mine["personality"])]
+    shown = "".join(f"\n\n{label}:\n{text}" for label, text in parts if text.strip())
+    return (PROMPTS.format(parts=shown) if shown else ""), f"{setup}\n{mine['behavior']}"
 
 
 def _wiki_note(user_id: int | None) -> str:
@@ -354,6 +377,9 @@ def ensure_conversation(conversation_id: int | None, first_text: str, user_id: i
             conv = Conversation(title=(first_text.strip()[:60] or "New conversation"), user_id=user_id)
             s.add(conv)
             s.commit()
+        elif conv.title == "New conversation" and first_text.strip():  # made empty (Session Setup first)
+            conv.title = first_text.strip()[:60]
+            s.commit()
         return conv.id
 
 
@@ -409,9 +435,11 @@ def run_turn(conversation_id: int, user_text: str | None, allow_paid: bool = Fal
     system = (_system_prompt(lang, spoken, user_id, user_name, username) + _summary_note(conversation_id)
               + _notes_note(conversation_id) + (_documents_full(docs) if full else _documents_note(docs))
               + _interrupted_note(interrupted))
+    prompts_note, behavior = _prompts(user_id, conversation_id)
+    system += prompts_note
     messages = [{"role": "system", "content": system}] + _history(conversation_id, user_id, docs, full)
     ctx = ToolContext(conversation_id=conversation_id, user_message=user_text, turn_started_at=turn_started,
-                      language=lang, user_id=user_id)
+                      language=lang, user_id=user_id, behavior=behavior)
     answer, cards, provider = "", [], None
 
     try:

@@ -14,6 +14,10 @@ import re
 
 # (kind, pattern) in order: the first that matches names the task
 KINDS = [
+    # a lasting instruction about how Simon should behave: written into his prompts with set_prompt
+    ("prompt", r"\b(ab (jetzt|sofort|heute|morgen|nun)|von (jetzt|nun) an|ab sofort|in (diesem|dem) chat|in dieser (sitzung|unterhaltung)|"
+               r"from now on|starting (now|today)|in this (chat|session|conversation)|"
+               r"persönlichkeit|personality|dein verhalten|your behaviou?r|session setup|nenn mich|call me)\b"),
     ("file", r"\b(erstell|create|mach|schreib|generier|export)\w*\b.*\b(datei|pdf|word|docx|tabelle|csv|excel|file|spreadsheet|dokument|document)"),
     ("photos", r"\b(zeig\w* (mir )?(ein |einige |ein paar )?(bild|bilder|foto|fotos)|show (me )?(a |some )?(picture|pictures|photo|photos|images?) of|bilder von|fotos von|pictures of|photos of)"),
     ("image", r"\b(zeichne|male|malen|draw|paint|bild (von|eines|einer|mit)|picture of|image of|erstell\w* (ein|mir ein) bild|create an? (image|picture))"),
@@ -43,8 +47,15 @@ DIRECT = re.compile(r"""^(
   | erzähl(\ mir)?\ (einen|nen)\ witz|tell\ me\ a\ joke|sag\ was\ lustiges
   | du\ bist\ (toll|super|klasse|lustig|witzig)|you\ are\ (great|funny|awesome)|ich\ mag\ dich|i\ like\ you
   | entschuldigung|sorry|tut\ mir\ leid
+  | wie\ ist\ dein\ name|wie\ lautet\ dein\ name|hast\ du\ einen\ namen|was\ machst\ du|was\ hast\ du\ vor|was\ geht|na
+  | wie\ läuft'?s|wie\ läuft\ es|bist\ du\ (da|wach|bereit)|hörst\ du\ mich|kannst\ du\ mich\ hören|verstehst\ du\ mich
+  | erzähl\ (mir\ )?(was|etwas)\ (über|von)\ dir|wer\ hat\ dich\ (gemacht|gebaut|erschaffen)|bist\ du\ eine?\ (ki|mensch|roboter)
+  | what\ are\ you\ doing|what\ are\ you\ up\ to|are\ you\ there|can\ you\ hear\ me|do\ you\ understand\ me
+  | tell\ me\ about\ yourself|who\ (made|built|created)\ you|are\ you\ an?\ (ai|human|robot)|how'?s\ it\ going
+  | okay\ danke|ok\ danke|alles\ klar\ danke
 )(\s|$)""", re.X)
-REST = {"du", "dir", "auch", "und", "and", "you", "too", "so", "noch", "mir", "gut", "dann"}
+REST = {"du", "dir", "auch", "und", "and", "you", "too", "so", "noch", "mir", "gut", "dann", "heute", "today", "gerade",
+        "jetzt", "now", "right", "eigentlich", "denn", "so", "hier", "here", "mein", "freund", "friend", "lieber", "dear"}
 
 
 def _norm(text: str) -> str:
@@ -86,9 +97,9 @@ def classify(text: str, has_documents: bool = False) -> dict:
     t = _norm(text)
     if CLOCK.match(t):
         return {"route": "direct", "kind": "direct"}
-    kind = task_kind(text)
-    if kind == "general" and t and len(t.split()) <= 12 and _direct(t):
+    if t and len(t.split()) <= 12 and _direct(t):  # small talk first: "wie geht's dir heute" is not a search
         return {"route": "direct", "kind": "direct"}
+    kind = task_kind(text)
     if kind == "general" and has_documents and len(t.split()) > 3:
         kind = "document"  # a question in a chat with documents is most likely about them
     return {"route": "tool", "kind": kind}
@@ -100,5 +111,5 @@ TOOL_KINDS = {
     "wikipedia": "search", "wiki": "search", "search_memory": "search", "create_image": "image", "search_images": "photos",
     "create_video": "video", "create_talking_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
     "create_event": "calendar", "create_reminder": "calendar", "list_reminders": "calendar",
-    "cancel_reminder": "calendar", "draft_email": "email", "morning_briefing": "briefing",
+    "cancel_reminder": "calendar", "draft_email": "email", "morning_briefing": "briefing", "set_prompt": "prompt",
 }

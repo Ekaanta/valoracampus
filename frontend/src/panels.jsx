@@ -483,9 +483,23 @@ function ModelsSection() {
 /* ------------------------------------------------------------------ administration: voices */
 function VoicesSection({ onChanged }) {
   const [added, setAdded] = useState([])
+  const [builtin, setBuiltin] = useState([])
   const [draft, setDraft] = useState({ lang: 'de', name: '', fish: '' })
   const [msg, setMsg] = useState(null)
-  useEffect(() => { api('/admin/voices').then((r) => setAdded(r.added)).catch(() => {}) }, [])
+  useEffect(() => { api('/admin/voices').then((r) => { setAdded(r.added); setBuiltin(r.builtin || []) }).catch(() => {}) }, [])
+  const hideBuiltin = async (v) => {
+    if (!confirm(t('delVoice', { name: v.name }))) return
+    try {
+      const r = await api(`/admin/voices/${v.key}?lang=${v.lang}`, { method: 'DELETE' })
+      setBuiltin(r.builtin || []); onChanged?.()
+    } catch (x) { alert(x.message) }
+  }
+  const restoreBuiltin = async (v) => {
+    try {
+      const r = await api(`/admin/voices/${v.lang}/${v.key}/restore`, { method: 'POST' })
+      setBuiltin(r.builtin || []); onChanged?.()
+    } catch (x) { alert(x.message) }
+  }
   const add = async (e) => {
     e.preventDefault()
     try {
@@ -501,8 +515,25 @@ function VoicesSection({ onChanged }) {
     try { const r = await api(`/admin/voices/${v.key}`, { method: 'DELETE' }); setAdded(r.added); onChanged?.() } catch (x) { alert(x.message) }
   }
   return (
-    <Panel title={t('voicesTitle')} meta={added.length}>
+    <Panel title={t('voicesTitle')} meta={added.length + builtin.filter((v) => !v.hidden).length}>
       <p className="panel-note">{t('voicesSub')}</p>
+      {builtin.length > 0 && (
+        <ul className="user-list">
+          {builtin.map((v) => (
+            <li key={`${v.lang}-${v.key}`} className={v.hidden ? 'voice-hidden' : ''}>
+              <span className="avatar"><Icon name="speaker" size={16} /></span>
+              <span className="user-main"><b>{v.name}</b><small>{v.lang.toUpperCase()}{v.hidden ? ` · ${t('voiceDeleted')}` : ''}</small></span>
+              <span className="user-actions">
+                {v.hidden ? (
+                  <button className="btn small ghost" onClick={() => restoreBuiltin(v)}>{t('voiceRestore')}</button>
+                ) : (
+                  <button className="icon-btn danger" onClick={() => hideBuiltin(v)} aria-label={t('delete')} title={t('delete')}><Icon name="trash" size={16} /></button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {added.length ? (
         <ul className="user-list">
           {added.map((v) => (

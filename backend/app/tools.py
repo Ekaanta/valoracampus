@@ -35,6 +35,24 @@ class ToolContext:
     user_id: int | None = None  # whose conversation this is
     language: str = "de"  # interface language: German or English summaries
     ui: list[dict] = field(default_factory=list)  # cards for the UI: charts, links, approvals
+    behavior: str = ""  # the user's Behavior prompt and this chat's Session Setup ("always show pictures" ...)
+
+
+# Links and photos appear only when the user asks for them (or their Behavior / Session Setup prompt says so)
+ASK_LINKS = re.compile(r"\b(links?|verlink\w*|quellen?|sources?|webseiten?|websites?|urls?|artikel|articles?)\b", re.I)
+ASK_PHOTOS = re.compile(r"\b(bild\w*|fotos?|photos?|pictures?|images?|aufnahmen?|zeig\w*|show|aussieht|aussehen|look like|looks like)\b", re.I)
+MANY_PHOTOS = re.compile(r"\b(bilder|fotos|photos|pictures|images|aufnahmen|mehrere|several|ein paar|einige|some|galerie|gallery)\b", re.I)
+AUTO = re.compile(r"\b(immer|automatisch|von selbst|jedes mal|always|automatic\w*|every time|by (it|him)self)\b", re.I)
+
+
+def wants_links(ctx: "ToolContext") -> bool:
+    return bool(ASK_LINKS.search(ctx.user_message or "")
+                or any(AUTO.search(line) and ASK_LINKS.search(line) for line in (ctx.behavior or "").splitlines()))
+
+
+def wants_photos(ctx: "ToolContext") -> bool:
+    return bool(ASK_PHOTOS.search(ctx.user_message or "")
+                or any(AUTO.search(line) and ASK_PHOTOS.search(line) for line in (ctx.behavior or "").splitlines()))
 
 
 @dataclass
@@ -412,10 +430,55 @@ def _web_search(args: dict, ctx: ToolContext) -> dict:
     links = [{"title": (h.get("title") or h.get("href") or "")[:140], "url": h.get("href"),
               "source": urlparse(h.get("href") or "").netloc.removeprefix("www.")}
              for h in hits if (h.get("href") or "").startswith("http")][:5]
-    if links:  # the sources appear in the chat as links the user can open
+    shown = bool(links) and wants_links(ctx)
+    if shown:  # the sources appear in the chat as links the user can open (only when the user asked for links)
         ctx.ui.append({"type": "links", "items": links})
     return {"results": [{"title": h.get("title"), "url": h.get("href"), "snippet": h.get("body")} for h in hits],
-            "note": "The user sees the result links in the chat. Answer from the results; mention the source briefly."}
+            "note": ("The user sees the result links in the chat. " if shown else
+                     "No links are shown (the user did not ask for them); never read out or list addresses. ")
+                    + "Answer from the results; mention the source briefly."}
+
+
+PROMPT_KINDS = {"session_setup": "setup", "personality": "personality", "behavior": "behavior"}
+
+
+@tool("set_prompt",
+      "Save a lasting instruction about how you should be or act, so it is kept. Use it on your own whenever the "
+      "user gives such an instruction, then confirm in one short sentence. session_setup: how to work in THIS chat "
+      "(\"do it this way from now on\", a game, a lesson, a role for this conversation). personality: your "
+      "character and how you talk to the user (\"from today on you are funny\", \"call me boss\"). behavior: how "
+      "you act (\"always show pictures automatically\", \"open the Bitcoin chart only when I ask\"). mode add "
+      "keeps what is there and adds the new instruction; replace writes the whole prompt anew; clear deletes it.",
+      {"which": {"type": "string", "enum": ["session_setup", "personality", "behavior"]},
+       "text": {"type": "string", "description": "the instruction, written as a clear rule for yourself, in the "
+                                                 "user's language"},
+       "mode": {"type": "string", "enum": ["add", "replace", "clear"]}},
+      ["which", "mode"])
+def _set_prompt(args: dict, ctx: ToolContext) -> dict:
+    from . import store
+    from .db import Conversation, SessionLocal
+    kind = PROMPT_KINDS.get(str(args.get("which") or ""))
+    mode = str(args.get("mode") or "add")
+    text = " ".join(str(args.get("text") or "").split())
+    if not kind:
+        return {"error": "which must be session_setup, personality or behavior"}
+    if mode != "clear" and not text:
+        return {"error": "Give the instruction as text."}
+    if kind == "setup":
+        with SessionLocal() as s:
+            conv = s.get(Conversation, ctx.conversation_id) if ctx.conversation_id else None
+            if not conv:
+                return {"error": "No chat to set up."}
+            old = conv.setup or ""
+            new = "" if mode == "clear" else f"{old}\n{text}".strip() if mode == "add" and old else text
+            conv.setup = new[:store.PROMPT_CHARS] or None
+            s.commit()
+    else:
+        old = store.get_prompts(ctx.user_id)[kind]
+        new = "" if mode == "clear" else f"{old}\n{text}".strip() if mode == "add" and old else text
+        new = store.save_prompt(ctx.user_id, kind, new)[kind]
+    ctx.ui.append({"type": "prompt", "kind": kind, "text": new})
+    return {"saved": kind, "prompt_now": new, "note": "Saved. Confirm in one short sentence and follow it from now on."}
 
 
 @tool("search_images",
@@ -423,14 +486,17 @@ def _web_search(args: dict, ctx: ToolContext) -> dict:
       "animals, artworks, anything the user wants to SEE). Write the query in English, short and concrete. "
       "Use create_image only when the user wants a NEW picture made.",
       {"query": {"type": "string", "description": "short English search words, e.g. 'Eiffel Tower at night'"},
-       "count": {"type": "integer", "description": "how many pictures, 1 to 8 (default 6)"}},
+       "count": {"type": "integer", "description": "how many pictures: 1 when the user asks for 'a picture', "
+                                                   "4 when they ask for 'pictures' (at most 8)"}},
       ["query"])
 def _search_images(args: dict, ctx: ToolContext) -> dict:
     from ddgs import DDGS
     query = str(args.get("query") or "").strip()
     if not query:
         return {"error": "Give query."}
-    count = max(1, min(int(args.get("count") or 6), 8))
+    # "show me a picture": one picture, shown large; "show me pictures": several
+    many = bool(MANY_PHOTOS.search(ctx.user_message or ""))
+    count = max(2, min(int(args.get("count") or 4), 8)) if many else 1
     words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 3]
     best, last_error = [], None
     for backend in ("bing", "auto"):  # free image search; results that do not mention the query are dropped
@@ -690,11 +756,13 @@ def _news(args: dict, ctx: ToolContext) -> dict:
     for it in ET.fromstring(r.content).findall(".//item")[:10]:
         items.append({"title": it.findtext("title"), "source": it.findtext("source"), "published": it.findtext("pubDate"),
                       "link": it.findtext("link")})
-    if items:  # the headlines as links to open
+    shown = bool(items) and wants_links(ctx)
+    if shown:  # the headlines as links to open (only when the user asked for links)
         ctx.ui.append({"type": "links", "items": [{"title": (x["title"] or "")[:140], "url": x["link"], "source": x["source"] or ""}
                                                   for x in items[:6] if (x["link"] or "").startswith("http")]})
     return {"topic": args.get("topic") or "top stories", "headlines": items,
-            "note": "The headlines are shown to the user as links. Summarise the most important ones briefly."}
+            "note": ("The headlines are shown to the user as links. " if shown else "No links are shown; never read out addresses. ")
+                    + "Summarise the most important ones briefly."}
 
 
 @tool("wikipedia", "Look up a topic in Wikipedia (facts about people, places, history, science).",
@@ -710,10 +778,10 @@ def _wikipedia(args: dict, ctx: ToolContext) -> dict:
     page = HTTP.get(f"{base}/api/rest_v1/page/summary/{quote_plus(title.replace(' ', '_'))}").json()
     url = page.get("content_urls", {}).get("desktop", {}).get("page")
     picture = (page.get("originalimage") or page.get("thumbnail") or {}).get("source")
-    if picture:  # the article's picture, to look at
+    if picture and wants_photos(ctx):  # the article's picture, only when the user wants to see something
         ctx.ui.append({"type": "gallery", "query": title, "items": [{"thumb": (page.get("thumbnail") or {}).get("source") or picture,
                        "large": picture, "title": title, "page": url, "source": "Wikipedia"}]})
-    if url:
+    if url and wants_links(ctx):
         ctx.ui.append({"type": "links", "items": [{"title": title, "url": url, "source": f"{lang}.wikipedia.org"}]})
     return {"title": title, "summary": page.get("extract", "")[:2500], "url": page.get("content_urls", {}).get("desktop", {}).get("page"),
             "other_matches": [h["title"] for h in hits[1:]]}

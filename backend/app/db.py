@@ -55,6 +55,8 @@ class Conversation(Base):
     summary_upto: Mapped[int | None] = mapped_column(nullable=True)  # last message id included in the summary
     # the chat's short-term memory: facts, figures, decisions and open tasks of this conversation (kept forever)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # the chat's Session Setup: how Simon works in this conversation (written by the user or by Simon)
+    setup: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Message(Base):
@@ -177,7 +179,7 @@ def _migrate() -> None:
     existing = inspect(engine)
     with engine.begin() as conn:
         have = {c["name"] for c in existing.get_columns("conversations")}
-        for column, kind in (("summary", "TEXT"), ("summary_upto", "INTEGER"), ("notes", "TEXT")):
+        for column, kind in (("summary", "TEXT"), ("summary_upto", "INTEGER"), ("notes", "TEXT"), ("setup", "TEXT")):
             if column not in have:
                 conn.execute(text(f"ALTER TABLE conversations ADD COLUMN {column} {kind}"))
         have = {c["name"] for c in existing.get_columns("reminders")}
