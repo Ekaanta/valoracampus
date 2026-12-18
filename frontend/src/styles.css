@@ -1439,3 +1439,13 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
   .welcome .voice-strip .vs-user { font-size: 13px; }
   .welcome .stage-text { max-height: 100%; overflow: hidden; }
 }
+/* PRESETS in the input box: Session Setup, Personality Setup, Behavior Setup */
+.presets-menu { width: min(300px, calc(100vw - 40px)); }
+.presets-menu .vm-list button { display: flex; align-items: flex-start; gap: 10px; }
+.presets-menu .vm-list .icon { flex: none; margin-top: 2px; color: var(--accent); }
+.presets-menu .pm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.presets-menu .pm-text b { font-weight: 500; }
+.presets-menu .pm-text small { color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presets-menu .vm-list button.set .pm-text small { color: var(--ink-2); }
+/* the voice page in the main menu */
+.voice-page { padding: 14px; max-width: 560px; }

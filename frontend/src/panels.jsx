@@ -2,11 +2,11 @@
 import { useEffect, useState } from 'react'
 import { api, getToken, setToken } from './api.js'
 import { Brain, CATS, Feed, Panel, ProviderList, Sessions, Telemetry, activityText, relDate } from './hud.jsx'
-import { locale, plural, t } from './i18n.js'
+import { currentLang, locale, plural, speechLang, t } from './i18n.js'
 import Icon from './icons.jsx'
 import { DownloadButton, PasswordInput, ZoomImage } from './controls.jsx'
 import { useTheme } from './theme.js'
-import { setVoicePrefs, talkOverOn } from './voice.js'
+import { setVoicePrefs, speak, stopSpeaking, talkOverOn, unlockAudio, voicePrefs } from './voice.js'
 import { WikiSection } from './wiki.jsx'
 
 function ViewHead({ title, code, children, onBack }) {
@@ -120,6 +120,47 @@ export function MemoryPanel({ onBack, onChanged }) {
 const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
 
 /** My files: everything Simon made (pictures, video clips) and every file the user attached; download or delete. */
+/* ------------------------------------------------------------------ voice (main menu) */
+export function VoicePanel({ voices, onBack }) {
+  const lang = currentLang()
+  const [prefs, setPrefs] = useState(voicePrefs)
+  const list = voices?.[lang] || []
+  const has = (key) => list.some((v) => v.key === key)
+  const voice = has(prefs[lang]) ? prefs[lang] : has(voices?.[`default_${lang}`]) ? voices[`default_${lang}`] : list[0]?.key
+  const speeds = voices?.speeds || []
+  const speed = speeds.includes(prefs.speed) ? prefs.speed : voices?.default_speed
+  const speedNames = [t('speedCalm'), t('speedNormal'), t('speedBrisk')]
+  const change = (patch) => { // saved at once, and a short sample in the new voice
+    setPrefs(setVoicePrefs(patch))
+    stopSpeaking()
+    unlockAudio()
+    speak(t('voiceSample'), speechLang()).catch(() => {})
+  }
+  return (
+    <div className="view">
+      <ViewHead title={t('voiceLabel')} code={t('voiceCode')} onBack={onBack}>{t('voiceSub')}</ViewHead>
+      <section className="hud voice-page">
+        <p className="vm-title">{t('voiceLabel')}</p>
+        {list.length ? (
+          <div className="vm-list">
+            {list.map((v) => (
+              <button type="button" key={v.key} className={v.key === voice ? 'on' : ''} onClick={() => change({ [lang]: v.key })}>
+                {v.name}{v.fish ? '' : <small> · {t('standardVoice')}</small>}
+              </button>
+            ))}
+          </div>
+        ) : <p className="hud-empty">…</p>}
+        <p className="vm-title">{t('speedLabel')}</p>
+        <div className="vm-speeds">
+          {speeds.map((x, i) => (
+            <button type="button" key={x} className={x === speed ? 'on' : ''} onClick={() => change({ speed: x })}>{speedNames[i] || x}</button>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
 export function FilesPanel({ onBack }) {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('media')
