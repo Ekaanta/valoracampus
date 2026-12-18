@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
-  MIC, createSpeaker, duck, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
+  MIC, audioRunning, createSpeaker, duck, hush, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
   voicePrefs, withoutEcho, talkOverOn, echoOfAnswer, vlog, voiceDebug,
 } from './voice.js'
 import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel } from './panels.jsx'
@@ -16,6 +16,7 @@ import VideoStudio from './VideoStudio.jsx'
 import TalkCard from './Talk.jsx'
 import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
+import { PromptEditor, PromptPills, promptLabel, usePrompts } from './Prompts.jsx'
 import { DownloadButton, PasswordInput, VoiceDebug, ZoomImage } from './controls.jsx'
 
 export default function App() {
@@ -463,7 +464,10 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
+  const [prompts, setPrompts] = usePrompts(convId) // Session Setup (this chat), Personality, Behavior
+  const [editing, setEditing] = useState(null) // the prompt open in the editor
   const narrow = useMedia('(max-width: 1199px)') // phones and tablets: the bottom menu can be folded
+  const sideways = useMedia('(orientation: landscape) and (max-height: 500px)') // a phone turned sideways: 2 lines fit
   // Tall screens have room for the 3-line text box under the full-size sphere with the menu open; on short ones
   // (a phone browser with its address bar) the text stays one line each, so nothing has to scroll or overlap.
   const [roomy] = useState(() => {
@@ -659,6 +663,10 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         }
         else if (ev.type === 'look') setLooking(true) // "Simon, look at this": the camera opens
         else if (ev.type === 'interpreter') openInterpreter(ev.source, ev.target)
+        else if (ev.type === 'prompt') { // Simon saved an instruction into one of his prompts
+          setPrompts((p) => ({ ...p, [ev.kind]: ev.text }))
+          patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev] }))
+        }
         else if (['chart', 'link', 'links', 'gallery', 'weather', 'talk', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
@@ -700,28 +708,63 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   }
 
   // Back from the background (or the phone took the microphone away): the audio is resumed and, in a
-  // conversation, a fresh microphone is opened, so Simon can be talked to at once again.
+  // conversation, a fresh microphone is opened, so Simon can be talked to at once again. A check every two
+  // seconds catches a microphone that went silent anyway; a tap anywhere wakes the audio when the phone keeps it
+  // stopped (iPhones only allow that after a tap).
+  const reopening = useRef(false)
+  const reopenMic = async (why) => {
+    if (!talkRef.current || reopening.current) return
+    reopening.current = true
+    try {
+      unlockAudio()
+      for (let attempt = 0; attempt < 3 && talkRef.current; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 700))
+        if (!audioRunning()) unlockAudio()
+        const old = mic.current
+        mic.current = null
+        old?.close()
+        vlog(`${why}: the microphone is opened again`)
+        const m = await openMic({ onSpeech: userStarts, onUtterance: userSaid })
+        if (!talkRef.current) { m?.close(); return }
+        if (!m) continue
+        mic.current = m
+        if (mutedRef.current) m.setMuted(true)
+        if (!busyRef.current && !talkState.current.speakingSince) setOrb(mutedRef.current ? 'idle' : 'listening')
+        setInterim(audioRunning() ? '' : t('tapToListen'))
+        armClose()
+        return
+      }
+      if (talkRef.current && !mic.current) setInterim(t('tapToListen'))
+    } finally { reopening.current = false }
+  }
+  const reopenRef = useRef(reopenMic)
+  reopenRef.current = reopenMic
   useEffect(() => {
-    const back = async () => {
+    const back = () => {
       if (document.visibilityState !== 'visible') return
       unlockAudio()
-      if (!talkRef.current) return
-      const old = mic.current
-      vlog('back in the app: the microphone is opened again')
-      mic.current = null
-      old?.close()
-      const m = await openMic({ onSpeech: userStarts, onUtterance: userSaid })
-      if (!talkRef.current) { m?.close(); return }
-      if (!m) { endTalk(); return }
-      mic.current = m
-      if (mutedRef.current) m.setMuted(true)
-      if (!busyRef.current && !talkState.current.speakingSince) setOrb(mutedRef.current ? 'idle' : 'listening')
-      armClose()
+      if (talkRef.current) setTimeout(() => reopenRef.current('back in the app'), 350) // let the page settle first
     }
+    const tap = () => {
+      if (!talkRef.current) return
+      if (!audioRunning() || !mic.current || mic.current.lost?.()) { unlockAudio(); reopenRef.current('tap') }
+    }
+    const watch = setInterval(() => {
+      if (talkRef.current && document.visibilityState === 'visible' && audioRunning() && !reopening.current
+          && (!mic.current || mic.current.lost?.())) { // (stopped audio waits for a tap: see above)
+        reopenRef.current('the microphone went silent')
+      }
+    }, 2000)
     document.addEventListener('visibilitychange', back)
     window.addEventListener('pageshow', back)
-    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', back) }
-  })
+    document.addEventListener('pointerdown', tap, true)
+    return () => {
+      clearInterval(watch)
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('pageshow', back)
+      document.removeEventListener('pointerdown', tap, true)
+    }
+  }, [])
 
   const startTalk = async () => {
     if (talkRef.current) {
@@ -901,7 +944,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }
     if (!ts.replay && !ts.speakingSince && performance.now() - ts.quietSince < 700) return false // the echo of his last words
     if (ts.replay || ts.speakingSince) {
-      vlog('sound while Simon speaks: checking the words')
+      vlog('sound while Simon speaks: he goes silent, checking the words')
+      hush(true) // he must not talk on over the user, not even quieter
       if (!ts.barge) {
         const barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
         ts.barge = barge
@@ -922,20 +966,21 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const ts = talkState.current
     if (ts.barge !== barge || !talkRef.current || !(ts.replay || ts.speakingSince)) return // already decided
     const wav = mic.current?.peek?.()
-    if (!wav) return
+    if (!wav) { hush(false); return }
     let text = ''
-    try { text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim() } catch { return }
+    try { text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim() } catch { hush(false); return }
     if (ts.barge !== barge || !talkRef.current) return
     const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
     if (own) {
       vlog(`the user talks over Simon: "${own}" - he stops`)
       barge.cut = true
       cutIn(barge)
-    } else if (text) {
-      vlog('only Simon’s own voice: he carries on')
-      mic.current?.learnEcho()
+    } else {
+      vlog(text ? 'only Simon’s own voice: he carries on' : 'no words: he carries on')
+      if (text) mic.current?.learnEcho()
       mic.current?.drop()
       ts.barge = null
+      hush(false)
     }
   }
 
@@ -973,6 +1018,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         else {
           vlog(own ? `the user talks over Simon: "${own}"` : 'only Simon’s own voice: he carries on')
           if (!own) { // only Simon's own voice (or a noise): he simply carries on
+            hush(false)
             if (text) mic.current?.learnEcho()
             armClose()
             return
@@ -1171,7 +1217,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const showPic = !showVideo && picture && picture.url !== hiddenPic
   // everything else Simon shows (a chart, pictures from the internet, links, a file, the weather, an approval ...)
   // opens in a window where the sphere is, right in voice mode; the X brings the sphere back
-  const shownCards = voiceView && !empty ? (lastAi?.cards || []).filter((c) => c.type !== 'image' && c.type !== 'video') : []
+  const shownCards = voiceView && !empty ? (lastAi?.cards || []).filter((c) => !['image', 'video', 'prompt'].includes(c.type)) : []
   const cardsKey = lastAi ? `cards-${lastAi.id || lastAi.created_at}` : ''
   const showCards = !showVideo && !showPic && shownCards.length > 0 && cardsKey !== hiddenPic
   const inTopBar = phone && !(empty || voiceMode)
@@ -1213,7 +1259,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
           ) : showCards ? (
             <div className="pic-stage card-stage">
-              <div className="card-window">
+              <div className={shownCards.length === 1 && shownCards[0].type === 'gallery' ? 'card-window fit' : 'card-window'}>
                 {shownCards.map((c, k) => <Card key={k} card={c} onDecide={(id, v) => decide(messages.lastIndexOf(lastAi), id, v)} />)}
               </div>
               <div className="pic-actions">
@@ -1246,12 +1292,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
             {voiceView ? (
               <VoiceStrip messages={messages} orb={orb} interim={interim} spoken={spoken} hint={hint}
-                          greet={empty ? greetText : ''} lines={(menuFolded && narrow) || !roomy ? 1 : 3} onOpenText={toText}
+                          greet={empty ? greetText : ''} lines={sideways ? 2 : (menuFolded && narrow) || !roomy ? 1 : 3} onOpenText={toText}
                           cardsShown={showCards} onShowCards={() => setHiddenPic(null)} />
+            ) : null}
+            {voiceView && empty ? (
+              <p className="welcome-sub">{t('welcomeSub2')}</p>
             ) : empty ? (
               <>
                 <h1 className="welcome-title">{greeting()}{me?.display_name ? `, ${me.display_name}` : ''}. <span>{t('online2')}</span></h1>
-                <p className="welcome-sub">{t('welcomeSub', { hint })}</p>
+                <p className="welcome-sub">{t('welcomeSub2')}</p>
               </>
             ) : null}
           </div>
@@ -1343,18 +1392,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       </div>
 
       <form className="composer" onSubmit={submit}>
-        {empty && !busy && ( /* the start screen: Simon's special abilities, one tap each */
-          <div className="quick" role="group" aria-label={t('quickActions')}>
-            <button type="button" className="quick-chip" onClick={briefing} title={t('briefing')}>
-              <Icon name="sun" size={15} /> <span className="ql">{t('briefing')}</span><span className="qs">{t('qBriefing')}</span>
-            </button>
-            <button type="button" className={looking ? 'quick-chip on' : 'quick-chip'} onClick={() => setLooking(true)} title={t('lookShort')}>
-              <Icon name="camera" size={15} /> <span className="ql">{t('lookShort')}</span><span className="qs">{t('qLook')}</span>
-            </button>
-            <button type="button" className="quick-chip" onClick={() => openInterpreter()} title={t('interpreter')}>
-              <Icon name="globe" size={15} /> <span>{t('interpreter')}</span>
-            </button>
-          </div>
+        {empty && !busy && ( /* the start screen: Simon's three prompts, one tap each */
+          <PromptPills prompts={prompts} onOpen={setEditing} />
         )}
         <div className="composer-box">
           {attached.length > 0 && (
@@ -1411,6 +1450,18 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       </form>
       {looking && <Look ref={lookRef} busy={busy} onAsk={lookAsk} onClose={() => setLooking(false)} />}
       {interp && <Interpreter source={interp.source} target={interp.target} onClose={() => setInterp(null)} />}
+      {editing && (
+        <PromptEditor kind={editing} prompts={prompts} convId={convId} onClose={() => setEditing(null)}
+                      onSaved={(r) => {
+                        setPrompts({ setup: r.setup, personality: r.personality, behavior: r.behavior })
+                        if (r.conversation_id && r.conversation_id !== convRef.current) { // a Session Setup started the chat
+                          skipLoad.current = true
+                          convRef.current = r.conversation_id
+                          setConvId(r.conversation_id)
+                          onChanged?.()
+                        }
+                      }} />
+      )}
     </div>
   )
 }
@@ -1469,7 +1520,7 @@ function VoiceStrip({ messages, orb, interim, spoken, hint, greet, lines, onOpen
     simon = windowFrom(all, all.length - Math.floor(perLine * lines * 0.85))
   }
   const pending = lastAi?.cards?.some((c) => c.type === 'approval' && c.action?.status === 'pending')
-  const cards = (lastAi?.cards || []).filter((c) => c.type !== 'image' && c.type !== 'video') // those are shown above
+  const cards = (lastAi?.cards || []).filter((c) => !['image', 'video', 'prompt'].includes(c.type)) // those are shown above
   // something to look at in the text mode (a chart, a file, an approval ...): once Simon has finished speaking,
   // his line asks whether to see it, with a bold link that opens the text mode
   const kind = pending ? 'Approval' : cards.some((c) => c.type === 'chart') ? 'Chart'
@@ -1683,6 +1734,13 @@ const fmtBytes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1
 
 function Card({ card, onDecide }) {
   if (card.type === 'chart') return <Chart {...card} />
+  if (card.type === 'prompt') { // Simon saved an instruction (Session Setup, Personality or Behavior)
+    return (
+      <div className="promptcard"><Icon name="check" size={15} />
+        <span>{t(card.text ? 'pSavedCard' : 'pClearedCard', { name: promptLabel(card.kind) })}</span>
+      </div>
+    )
+  }
   if (card.type === 'email') return <EmailCard card={card} />
   if (card.type === 'event') return <EventCard card={card} />
   if (card.type === 'video') return <VideoStudio card={card} />
@@ -1732,8 +1790,18 @@ function Card({ card, onDecide }) {
     )
   }
   if (card.type === 'gallery') { // pictures found on the internet: open full size inside the app
+    const items = card.items || []
+    if (items.length === 1) { // "show me a picture": one picture, large and whole
+      const x = items[0]
+      return (
+        <figure className="gallery-one">
+          <ZoomImage className="gallery-one-open" src={x.large || x.thumb} full={x.image || x.large || x.thumb} alt={x.title} />
+          {x.page && <a href={x.page} target="_blank" rel="noreferrer" title={x.title}>{x.source || t('source')}</a>}
+        </figure>
+      )
+    }
     return (
-      <div className="gallery">
+      <div className={`gallery n${Math.min(items.length, 8)}`}>
         {(card.items || []).map((x, k) => (
           <figure key={k}>
             <ZoomImage className="gallery-open" src={x.thumb} full={x.large || x.thumb} alt={x.title} lazy />

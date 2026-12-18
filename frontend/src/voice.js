@@ -129,6 +129,9 @@ export function unlockAudio() {
   } catch { /* audio not available */ }
 }
 
+/** False while the phone keeps the app's audio stopped (after the app was in the background). */
+export const audioRunning = () => !!ctx && ctx.state === 'running'
+
 export function stopSpeaking() {
   active?.stop()
   window.speechSynthesis?.cancel()
@@ -203,6 +206,14 @@ export function duck(on) {
   if (!outGain || !ctx) return
   outGain.gain.cancelScheduledValues(ctx.currentTime)
   outGain.gain.setTargetAtTime(on ? 0.3 : 1, ctx.currentTime, on ? 0.03 : 0.12)
+}
+
+/** The user starts talking over Simon: his voice goes silent at once (in a few hundredths of a second) while
+    their words are checked; hush(false) brings it back if it was only his own echo. */
+export function hush(on) {
+  if (!outGain || !ctx) return
+  outGain.gain.cancelScheduledValues(ctx.currentTime)
+  outGain.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, on ? 0.012 : 0.05)
 }
 
 /** Everything Simon might be heard saying right now: the short phrases and what he has said of his answer. */
@@ -434,6 +445,7 @@ export async function prepareFillers(lang) {
  * onStart() fires when the first word becomes audible, onSentence(text) for every piece spoken.
  */
 export function createSpeaker(lang, { onStart, onSentence, filler = false, onFiller } = {}) {
+  hush(false) // a new answer is always heard
   stopSpeaking()
   const queue = []
   let pending = ''
@@ -483,6 +495,7 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false, onFil
       fillerKind = kind
       fillerText = pickFillerText(lang, kind)
       fillerAudio(lang, fillerText) // fetched now, ready when the second is over
+      if (fillerDue && kind !== 'general') playFiller() // the second is over already: say it now
     },
     stop() {
       if (speaker.stopped) return
@@ -552,17 +565,25 @@ export function createSpeaker(lang, { onStart, onSentence, filler = false, onFil
     resolveDone()
   }
 
-  if (filler) { // no answer after a second: a short phrase that fits the task, while the answer is worked out
-    fillerTimer = setTimeout(async () => {
-      if (!filler || speaker.stopped || started || answering) return
-      const text = fillerText || pickFillerText(lang, fillerKind)
-      const buf = await fillerAudio(lang, text)
-      if (!buf || !filler || speaker.stopped || started || answering) return // the answer came meanwhile
-      started = true
-      onStart?.()
-      onFiller?.(text)
-      vlog(`no answer after ${FILLER_DELAY} ms: "${text}"`)
-      fillerDone = playBuffer(buf, (fn) => { stopCurrent = fn })
+  /* No answer after a second: a short phrase that fits the task, while the answer is worked out. Only for real
+     tasks (weather, search, a file ...): a normal question in a conversation never gets "Moment". */
+  let fillerDue = false
+  async function playFiller() {
+    fillerDue = false
+    if (!filler || speaker.stopped || started || answering) return
+    const text = fillerText || pickFillerText(lang, fillerKind)
+    const buf = await fillerAudio(lang, text)
+    if (!buf || !filler || speaker.stopped || started || answering) return // the answer came meanwhile
+    started = true
+    onStart?.()
+    onFiller?.(text)
+    vlog(`no answer after ${FILLER_DELAY} ms: "${text}"`)
+    fillerDone = playBuffer(buf, (fn) => { stopCurrent = fn })
+  }
+  if (filler) {
+    fillerTimer = setTimeout(() => {
+      if (fillerKind === 'general') { fillerDue = true; return } // waits until a tool shows what the task is
+      playFiller()
     }, FILLER_DELAY)
   }
 
@@ -718,7 +739,9 @@ export async function openMic({ onSpeech, onUtterance }) {
     onUtterance?.(toWav(recorded, rate), said)
   }
 
+  let lastFrame = performance.now() // when the microphone last delivered sound (it stops after the app was away)
   proc.onaudioprocess = (e) => {
+    lastFrame = performance.now()
     if (closed || muted) return
     const x = new Float32Array(e.inputBuffer.getChannelData(0)) // a copy: the browser reuses the buffer
     let s = 0
@@ -787,7 +810,9 @@ export async function openMic({ onSpeech, onUtterance }) {
   const drop = () => { talking = false; userLevel = 0; frames = []; length = 0; recent.length = 0 }
 
   // the phone took the microphone away (the app went to the background, a phone call ...)
-  const lost = () => closed || stream.getAudioTracks().every((tr) => tr.readyState === 'ended')
+  // (iPhones also leave it "muted", or the audio stopped, without saying so: no sound for over two seconds)
+  const lost = () => closed || stream.getAudioTracks().every((tr) => tr.readyState === 'ended' || tr.muted)
+    || ctx.state !== 'running' || performance.now() - lastFrame > 2500
 
   return { close, finish, setMuted, learnEcho, peek, drop, lost, get talking() { return talking } }
 }

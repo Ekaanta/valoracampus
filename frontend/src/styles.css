@@ -1373,3 +1373,69 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .talk-parts button { width: 30px; height: 30px; border-radius: 50%; font: 600 12px var(--mono); color: var(--ink-2);
   background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .talk-parts button.on { color: var(--on-accent); background: var(--accent); }
+
+/* ---- round 15 ---- */
+/* the three prompt pills on the start screen (Session Setup, Personality, Behavior) */
+.prompt-pills { gap: 8px; }
+.prompt-pills .quick-chip { flex: 0 1 auto; height: 34px; padding: 0 12px; gap: 6px; font-size: 12.5px; }
+.prompt-pills .quick-chip.on { border-color: var(--accent); }
+@media (max-width: 480px) {
+  .prompt-pills { flex-wrap: nowrap; gap: 6px; }
+  .prompt-pills .quick-chip { flex: 0 1 auto; min-width: 0; padding: 0 10px; }
+}
+.promptcard { display: inline-flex; align-items: center; gap: 8px; margin: 6px 0; padding: 7px 12px; border-radius: 999px;
+  font-size: 13px; color: var(--ink-2); background: var(--panel-2); }
+.promptcard .icon { color: var(--accent); }
+.prompt-sheet-back { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .55); }
+@media (min-width: 700px) { .prompt-sheet-back { align-items: center; } }
+.prompt-sheet { width: min(560px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: 16px; border-radius: 20px; border: 1px solid var(--line-2); background: var(--panel-solid); animation: fadein .2s ease-out; }
+.prompt-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.prompt-sheet-head b { display: inline-flex; align-items: center; gap: 8px; font: 600 16px var(--sans); color: var(--ink); }
+.prompt-sheet-head .icon { color: var(--accent); }
+.prompt-sheet-hint { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
+.prompt-sheet textarea { width: 100%; min-height: 150px; resize: vertical; padding: 12px; border-radius: 14px; border: 1px solid var(--line-2);
+  background: var(--panel-2); color: var(--ink); font: 16px/1.45 var(--sans); }
+.prompt-sheet-actions { display: flex; align-items: center; gap: 8px; }
+.plain-x { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+
+/* close buttons: only the X, no circle behind it */
+.pic-actions .cbtn, .card-stage .pic-actions .cbtn, .lightbox-actions .cbtn { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.lightbox-actions .cbtn { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .85)); }
+/* voice mode: the X sits above the window or picture, nothing lies under it */
+.pic-stage .pic-actions { top: 0; right: 0; }
+.pic-stage .pic-frame { inset: 46px 0 0 0; }
+.card-window { inset: 46px 0 0 0; padding: 12px; }
+
+/* one picture: large and whole */
+.gallery-one { margin: 6px 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gallery-one-open { display: block; padding: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 14px; overflow: hidden; }
+.gallery-one-open img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: 14px; }
+.gallery-one a { font-size: 11px; color: var(--ink-3); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the window shows only pictures: they fit into it, nothing is cut off at the bottom */
+.card-window.fit { overflow: hidden; }
+.card-window.fit > .gallery-one { flex: 1 1 auto; min-height: 0; margin: 0; }
+.card-window.fit > .gallery-one .gallery-one-open { flex: 1 1 auto; min-height: 0; }
+.card-window.fit > .gallery-one .gallery-one-open img { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.card-window.fit > .gallery { flex: 1 1 auto; min-height: 0; margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.card-window.fit > .gallery.n2 { grid-template-columns: minmax(0, 1fr); }
+.card-window.fit > .gallery figure { position: relative; min-height: 0; }
+.card-window.fit > .gallery .gallery-open { flex: 1 1 auto; min-height: 0; height: 100%; }
+.card-window.fit > .gallery .gallery-open img { height: 100%; aspect-ratio: auto; object-fit: cover; }
+.card-window.fit > .gallery figure a { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 6px; border-radius: 6px;
+  color: #fff; background: rgba(0, 0, 0, .55); }
+
+/* iPhone zooms the page in when a text field smaller than 16px is tapped, and the page then sits shifted and has
+   to be dragged back: every field is 16px; nothing may make the page wider than the screen */
+@media (max-width: 900px) { input, select, textarea { font-size: 16px !important; } }
+html, body, #root { overflow-x: clip; max-width: 100%; }
+.voice-hidden .user-main b { color: var(--ink-3); text-decoration: line-through; }
+/* phone turned sideways: Simon's text in two lines that fit above the input box (it was cut off at the bottom) */
+.voice-strip.lines-2 .vs-simon { -webkit-line-clamp: 2; height: 2.9em; }
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1199px) {
+  .welcome .voice-strip { padding: 8px 14px 10px; gap: 4px; margin-top: 2px; }
+  .welcome .voice-strip .vs-simon { font-size: 16px; }
+  .welcome .voice-strip .vs-user { font-size: 13px; }
+  .welcome .stage-text { max-height: 100%; overflow: hidden; }
+}

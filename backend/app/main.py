@@ -1076,9 +1076,27 @@ class VoiceIn(BaseModel):
     fish: str = Field(..., min_length=32, max_length=300)  # the Fish Audio voice id, or its page address
 
 
+def _builtin_voices() -> list:
+    """Every built-in voice (not the standard fallback voice), and whether the administrator deleted it."""
+    hidden = set(store.get_hidden_voices())
+    return [{"lang": lang, "key": v["key"], "name": v["name"], "hidden": f"{lang}:{v['key']}" in hidden}
+            for lang, voices in fish.VOICES.items() for v in voices if v["key"] != "standard"]
+
+
+def _voices_answer() -> dict:
+    fish.forget_added_voices()
+    return {"added": store.get_custom_voices(), "builtin": _builtin_voices(), "voices": fish.catalogue()}
+
+
 @app.get("/api/admin/voices")
 def admin_voices(admin: User = Depends(admin_user)):
-    return {"added": store.get_custom_voices()}
+    return {"added": store.get_custom_voices(), "builtin": _builtin_voices()}
+
+
+@app.post("/api/admin/voices/{lang}/{key}/restore")
+def admin_restore_voice(lang: str, key: str, admin: User = Depends(admin_user)):
+    store.save_hidden_voices([h for h in store.get_hidden_voices() if h != f"{lang}:{key}"])
+    return _voices_answer()
 
 
 @app.post("/api/admin/voices")
@@ -1108,18 +1126,65 @@ async def admin_add_voice(body: VoiceIn, admin: User = Depends(admin_user)):
 
 
 @app.delete("/api/admin/voices/{key}")
-def admin_delete_voice(key: str, admin: User = Depends(admin_user)):
+def admin_delete_voice(key: str, lang: str | None = None, admin: User = Depends(admin_user)):
+    """Deletes a voice from the list: an added one for good; a built-in one is hidden (it can be restored)."""
     added = store.get_custom_voices()
     left = [v for v in added if v["key"] != key]
-    if len(left) == len(added):
-        raise HTTPException(404, "Unknown voice")
-    store.save_custom_voices(left)
+    if len(left) != len(added):
+        store.save_custom_voices(left)
+    else:
+        found = [(lg, v) for lg, voices in fish.VOICES.items() for v in voices
+                 if v["key"] == key and key != "standard" and (not lang or lg == lang)]
+        if not found:
+            raise HTTPException(404, "Unknown voice")
+        store.save_hidden_voices(store.get_hidden_voices() + [f"{lg}:{key}" for lg, _ in found])
     fish.forget_added_voices()
-    cfg = store.get_settings()  # a removed default voice falls back to the standard default
-    reset = {k: v for k, v in (("voice_de", "jens"), ("voice_en", "jarvis")) if cfg[k] == key}
+    cfg = store.get_settings()  # a removed default voice: the first voice left becomes the default
+    reset = {}
+    for setting, lg in (("voice_de", "de"), ("voice_en", "en")):
+        if cfg[setting] == key:
+            fish.forget_added_voices()
+            reset[setting] = fish.all_voices()[lg][0]["key"]
     if reset:
         store.save_settings(reset)
-    return {"added": left, "voices": fish.catalogue()}
+    return _voices_answer()
+
+
+# ------------------------------------------------------------------ Simon's prompts
+class PromptIn(BaseModel):
+    kind: str  # setup (this chat) | personality | behavior (this user)
+    text: str = Field("", max_length=store.PROMPT_CHARS)
+    conversation_id: int | None = None
+
+
+@app.get("/api/prompts")
+def get_prompts(conversation_id: int | None = None, user: User = Depends(current_user)):
+    setup = ""
+    if conversation_id:
+        with SessionLocal() as s:
+            conv = s.get(Conversation, conversation_id)
+            if conv and conv.user_id == user.id:
+                setup = conv.setup or ""
+    return {**store.get_prompts(user.id), "setup": setup}
+
+
+@app.put("/api/prompts")
+def put_prompt(body: PromptIn, user: User = Depends(current_user)):
+    """Session Setup belongs to one chat (a new chat is started when there is none yet); Personality and
+    Behavior to the user."""
+    if body.kind not in ("setup", "personality", "behavior"):
+        raise HTTPException(400, "kind must be setup, personality or behavior")
+    conv_id = body.conversation_id
+    if body.kind == "setup":
+        from .agent import ensure_conversation
+        conv_id = ensure_conversation(conv_id, "", user.id)
+        with SessionLocal() as s:
+            conv = s.get(Conversation, conv_id)
+            conv.setup = body.text.strip() or None
+            s.commit()
+    else:
+        store.save_prompt(user.id, body.kind, body.text)
+    return {**get_prompts(conv_id, user), "conversation_id": conv_id}
 
 
 # ------------------------------------------------------------------ frontend

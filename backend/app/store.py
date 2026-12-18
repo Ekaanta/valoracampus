@@ -29,6 +29,9 @@ def defaults() -> dict:
 
 MODELS_KEY = "ai_models"  # {"custom": [...], "off": [...]}: models the administrator added or switched off
 VOICES_KEY = "custom_voices"  # [{"lang", "key", "name", "fish"}]: Fish Audio voices the administrator added
+HIDDEN_VOICES_KEY = "_hidden_voices"  # ["de:jens", ...]: built-in voices the administrator deleted from the list
+PROMPTS_KEY = "_prompts_{user}"  # {"personality": "...", "behavior": "..."}: how Simon is and acts for one user
+PROMPT_CHARS = 4000
 
 
 def _read(key: str, default):
@@ -64,6 +67,27 @@ def get_custom_voices() -> list:
 
 def save_custom_voices(value: list) -> None:
     _write(VOICES_KEY, value)
+
+
+def get_hidden_voices() -> list:
+    return list(_read(HIDDEN_VOICES_KEY, []) or [])
+
+
+def save_hidden_voices(value: list) -> None:
+    _write(HIDDEN_VOICES_KEY, sorted(set(value)))
+
+
+def get_prompts(user_id: int | None) -> dict:
+    """The user's Personality and Behavior prompts ("" when not set)."""
+    value = _read(PROMPTS_KEY.format(user=user_id), {}) or {}
+    return {"personality": str(value.get("personality") or ""), "behavior": str(value.get("behavior") or "")}
+
+
+def save_prompt(user_id: int | None, kind: str, text: str) -> dict:
+    value = get_prompts(user_id)
+    value[kind] = (text or "").strip()[:PROMPT_CHARS]
+    _write(PROMPTS_KEY.format(user=user_id), value)
+    return value
 
 
 def get_settings() -> dict:

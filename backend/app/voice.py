@@ -49,18 +49,21 @@ DEFAULT_SPEED = 0.9  # a little slower than the voices' natural pace
 
 
 _added: tuple[float, list] = (0.0, [])
+_hidden: set = set()  # "de:jens": built-in voices the administrator deleted (the standard voice always stays)
 
 
 def all_voices() -> dict:
     """The built-in voices plus the Fish Audio voices the administrator added (read at most every 15 s)."""
-    global _added
+    global _added, _hidden
     if time.time() - _added[0] > 15:
         try:
             from . import store
             _added = (time.time(), store.get_custom_voices())
+            _hidden = set(store.get_hidden_voices())
         except Exception:  # database not reachable: keep the last known list
             _added = (time.time(), _added[1])
-    out = {lang: [v for v in voices if v["key"] != "standard"] for lang, voices in VOICES.items()}
+    out = {lang: [v for v in voices if v["key"] != "standard" and f"{lang}:{v['key']}" not in _hidden]
+           for lang, voices in VOICES.items()}
     for v in _added[1]:
         if v.get("lang") in out:
             out[v["lang"]].append({"key": v["key"], "name": v["name"], "fish": v["fish"], "added": True})
