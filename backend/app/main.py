@@ -210,11 +210,34 @@ def chat(body: ChatIn, user: User = Depends(current_user)):
 
 
 @app.get("/api/conversations")
-def conversations(user: User = Depends(current_user)):
+def conversations(q: str | None = None, user: User = Depends(current_user)):
+    """The user's conversations; with q only those whose title or messages contain the words."""
     with SessionLocal() as s:
-        rows = s.scalars(select(Conversation).where(Conversation.user_id == user.id)
-                         .order_by(Conversation.updated_at.desc()).limit(100)).all()
+        query = select(Conversation).where(Conversation.user_id == user.id)
+        for word in (q or "").split()[:6]:
+            like = f"%{word}%"
+            inside = select(Message.conversation_id).where(Message.content.ilike(like))
+            query = query.where(or_(Conversation.title.ilike(like), Conversation.id.in_(inside)))
+        rows = s.scalars(query.order_by(Conversation.updated_at.desc()).limit(100 if not q else 60)).all()
     return [{"id": c.id, "title": c.title, "updated_at": c.updated_at} for c in rows]
+
+
+class ConversationPatch(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
+@app.patch("/api/conversations/{conv_id}")
+def rename_conversation(conv_id: int, body: ConversationPatch, user: User = Depends(current_user)):
+    title = " ".join(body.title.split())
+    if not title:
+        raise HTTPException(400, "The name cannot be empty")
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conv_id)
+        if not conv or conv.user_id != user.id:
+            raise HTTPException(404, "Conversation not found")
+        conv.title = title[:200]
+        s.commit()
+        return {"id": conv.id, "title": conv.title, "updated_at": conv.updated_at}
 
 
 @app.get("/api/conversations/{conv_id}")
@@ -753,27 +776,78 @@ def media_file(key: str):
         "Cache-Control": "private, max-age=31536000, immutable", "Content-Disposition": disposition})
 
 
-@app.post("/api/stt")
-async def stt(file: UploadFile = File(...), language: str | None = Form(None), user: User = Depends(current_user)):
-    """Fallback speech-to-text for browsers without built-in recognition (FreeLLMAPI or Groq Whisper)."""
-    client = router.stt_client()
-    if not client:
-        raise HTTPException(503, "Speech-to-text needs FreeLLMAPI or a Groq key")
-    data = await file.read()
-    # German and English as before; the interpreter also sends its other languages
-    lang = language if language in LANGUAGES else settings.lang(language)
-    name = file.filename or "audio.webm"
+# Speech-to-text: free limits run out quickly in a conversation (every sentence is one request), so there are
+# several ways in turn: Groq Whisper turbo and Whisper large (each with its own free limit), then Gemini.
+# A way that answered "too many requests" is skipped for a minute.
+_stt_resting: dict[str, float] = {}
+
+
+def _stt_ways() -> list[tuple[str, object, str]]:
+    from openai import OpenAI
+    ways = []
+    if settings.freellmapi_key:
+        ways.append(("freellmapi", OpenAI(base_url=settings.freellmapi_url, api_key=settings.freellmapi_key, timeout=30), settings.stt_model))
+    if settings.groq_api_key:
+        groq = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=settings.groq_api_key, timeout=30, max_retries=0)
+        for model in dict.fromkeys(["whisper-large-v3-turbo", settings.stt_model, "whisper-large-v3"]):
+            ways.append((f"groq:{model}", groq, model))
+    if settings.gemini_api_key:
+        gem = OpenAI(base_url="https://generativelanguage.googleapis.com/v1beta/openai/", api_key=settings.gemini_api_key,
+                     timeout=30, max_retries=0)
+        ways.append(("gemini", gem, settings.gemini_model))
+    return ways
+
+
+def _whisper(client, model: str, name: str, data: bytes, lang: str) -> dict:
     if lang in ("de", "en"):
         # the user may speak German or English whatever the app's language: Whisper finds out which one; only
         # when it guesses a third language (short or unclear speech) is it asked again in the app's language
-        result = await asyncio.to_thread(client.audio.transcriptions.create, model=settings.stt_model,
-                                         file=(name, data), response_format="verbose_json")
+        result = client.audio.transcriptions.create(model=model, file=(name, data), response_format="verbose_json")
         heard = str(getattr(result, "language", "") or "").lower()
         if heard in ("german", "english", "de", "en"):
             return {"text": result.text, "language": "de" if heard.startswith(("de", "ge")) else "en"}
-    result = await asyncio.to_thread(client.audio.transcriptions.create, model=settings.stt_model,
-                                     file=(name, data), language=lang)
+    result = client.audio.transcriptions.create(model=model, file=(name, data), language=lang)
     return {"text": result.text, "language": lang}
+
+
+def _gemini_stt(client, model: str, name: str, data: bytes, lang: str) -> dict:
+    import base64
+    fmt = "wav" if name.endswith(".wav") or data[:4] == b"RIFF" else "mp3"
+    answer = client.chat.completions.create(model=model, temperature=0, messages=[{"role": "user", "content": [
+        {"type": "text", "text": f"Write down exactly what is said in this recording, word for word, in the language "
+                                 f"it is spoken in (usually {LANGUAGES.get(lang, 'German')} or English). Output only "
+                                 f"the words, nothing else. If nobody speaks, output nothing."},
+        {"type": "input_audio", "input_audio": {"data": base64.b64encode(data).decode(), "format": fmt}}]}])
+    text = (answer.choices[0].message.content or "").strip().strip('"')
+    if text.lower() in ("nothing", "nichts", "(nothing)", "[no speech]", "..."):
+        text = ""
+    return {"text": text, "language": lang}
+
+
+@app.post("/api/stt")
+async def stt(file: UploadFile = File(...), language: str | None = Form(None), user: User = Depends(current_user)):
+    """Speech-to-text for the conversation (and for browsers without built-in recognition)."""
+    ways = _stt_ways()
+    if not ways:
+        raise HTTPException(503, "Speech-to-text needs a Groq or Gemini key")
+    data = await file.read()
+    lang = language if language in LANGUAGES else settings.lang(language)
+    name = file.filename or "audio.webm"
+    now = time.time()
+    ready = [w for w in ways if _stt_resting.get(w[0], 0) <= now] or ways  # all resting: try them anyway
+    problems = []
+    for key, client, model in ready:
+        try:
+            if key == "gemini":
+                return await asyncio.to_thread(_gemini_stt, client, model, name, data, lang)
+            return await asyncio.to_thread(_whisper, client, model, name, data, lang)
+        except Exception as err:  # limit reached or service down: the next way
+            text = str(err)
+            busy = "429" in text or "rate" in text.lower() or "quota" in text.lower()
+            _stt_resting[key] = time.time() + (60 if busy else 20)
+            problems.append(f"{key}: {text[:160]}")
+    log_activity("error", "Speech-to-text failed: " + " | ".join(problems)[:1500], user_id=user.id)
+    raise HTTPException(502, "Speech-to-text is not reachable right now")
 
 
 class TranslateIn(BaseModel):

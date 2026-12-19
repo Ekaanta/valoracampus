@@ -111,7 +111,7 @@ export function PresetsChip({ prompts, onOpen }) {
             {PROMPT_KINDS.map((p) => (
               <button type="button" key={p.kind} className={prompts[p.kind] ? 'set' : ''} onClick={() => { setOpen(false); onOpen(p.kind) }}>
                 <Icon name={p.icon} size={17} />
-                <span className="pm-text"><b>{t(p.setup)}</b><small>{prompts[p.kind] || t('pNotSet')}</small></span>
+                <span className="pm-text"><b>{t(p.setup)}</b><small>{prompts[p.kind] ? t('pActive') : t('pNotSet')}</small></span>
               </button>
             ))}
           </div>

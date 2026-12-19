@@ -286,16 +286,35 @@ function ActivityMini() {
 }
 
 export function HistoryPanel({ onBack, convs, convId, onOpen, onNew, onChanged }) {
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState(null) // sessions matching the search (titles and what was said)
+  useEffect(() => {
+    const words = q.trim()
+    if (!words) { setFound(null); return undefined }
+    const timer = setTimeout(() => {
+      api(`/conversations?q=${encodeURIComponent(words)}`).then(setFound).catch(() => setFound([]))
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [q, convs])
   const remove = async (c) => {
     if (!confirm(t('delSession', { title: c.title }))) return
     await api(`/conversations/${c.id}`, { method: 'DELETE' })
     onChanged?.(c.id)
   }
+  const rename = async (id, title) => {
+    try { await api(`/conversations/${id}`, { method: 'PATCH', body: { title } }); onChanged?.() } catch (x) { alert(x.message) }
+  }
+  const list = found ?? convs
   return (
     <div className="view">
       <ViewHead title={t('histTitle')} code={t('histCode')} onBack={onBack}>{t('histSub')}</ViewHead>
       <button className="btn primary wide" onClick={onNew}><Icon name="chatPlus" size={18} /> {t('newSession')}</button>
-      <Sessions convs={convs} convId={convId} onOpen={onOpen} onDelete={remove} />
+      <div className="field-search">
+        <Icon name="search" size={16} />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('searchSessions')} aria-label={t('searchSessions')} />
+      </div>
+      {found && !found.length ? <p className="hud-empty">{t('noSessionFound')}</p>
+        : <Sessions convs={list} convId={convId} onOpen={onOpen} onDelete={remove} onRename={rename} />}
     </div>
   )
 }
