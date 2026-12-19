@@ -1,4 +1,5 @@
 // Dashboard widgets shared by the side wings (desktop) and the full views (phone and tablet).
+import { useState } from 'react'
 import Icon from './icons.jsx'
 import { locale, plural, t } from './i18n.js'
 
@@ -182,20 +183,44 @@ export function Feed({ items, limit = 30 }) {
 }
 
 /* ------------------------------------------------------------------ sessions */
-export function Sessions({ convs, convId, onOpen, onDelete }) {
+export function Sessions({ convs, convId, onOpen, onDelete, onRename }) {
+  const [editing, setEditing] = useState(null) // { id, title }: the session being renamed
   if (!convs.length) return <p className="hud-empty">{t('noSessions')}</p>
+  const save = async (e) => {
+    e.preventDefault()
+    const title = editing.title.trim()
+    if (title) await onRename(editing.id, title)
+    setEditing(null)
+  }
   return (
     <ul className="sessions">
       {convs.map((c) => (
         <li key={c.id} className={c.id === convId ? 'active' : ''}>
-          <button className="session" onClick={() => onOpen(c.id)}>
-            <span className="session-title">{c.title}</span>
-            <span className="session-date">{relDate(c.updated_at)}</span>
-          </button>
-          {onDelete && (
-            <button className="icon-btn danger" onClick={() => onDelete(c)} aria-label={`${t('delete')}: ${c.title}`} title={t('delete')}>
-              <Icon name="trash" size={16} />
-            </button>
+          {editing?.id === c.id ? (
+            <form className="session-rename" onSubmit={save}>
+              <input value={editing.title} maxLength={200} autoFocus aria-label={t('renameSession')}
+                     onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                     onKeyDown={(e) => { if (e.key === 'Escape') setEditing(null) }} />
+              <button className="icon-btn" aria-label={t('save')} title={t('save')}><Icon name="check" size={16} /></button>
+              <button type="button" className="icon-btn" onClick={() => setEditing(null)} aria-label={t('cancel')} title={t('cancel')}><Icon name="x" size={16} /></button>
+            </form>
+          ) : (
+            <>
+              <button className="session" onClick={() => onOpen(c.id)}>
+                <span className="session-title">{c.title}</span>
+                <span className="session-date">{relDate(c.updated_at)}</span>
+              </button>
+              {onRename && (
+                <button className="icon-btn" onClick={() => setEditing({ id: c.id, title: c.title })} aria-label={`${t('renameSession')}: ${c.title}`} title={t('renameSession')}>
+                  <Icon name="edit" size={16} />
+                </button>
+              )}
+              {onDelete && (
+                <button className="icon-btn danger" onClick={() => onDelete(c)} aria-label={`${t('delete')}: ${c.title}`} title={t('delete')}>
+                  <Icon name="trash" size={16} />
+                </button>
+              )}
+            </>
           )}
         </li>
       ))}

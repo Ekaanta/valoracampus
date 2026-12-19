@@ -1449,3 +1449,13 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .presets-menu .vm-list button.set .pm-text small { color: var(--ink-2); }
 /* the voice page in the main menu */
 .voice-page { padding: 14px; max-width: 560px; }
+/* PRESETS menu: short entries, and always inside the screen on phones */
+.presets-menu { width: 230px; }
+.presets-menu .vm-list button.set .pm-text small { color: var(--accent); }
+@media (max-width: 480px) { .presets-menu { left: -96px; width: min(230px, calc(100vw - 32px)); } }
+
+/* Sessions: search and rename */
+.view .field-search { margin: 12px 0 4px; }
+.session-rename { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; padding: 4px 0 4px 8px; }
+.session-rename input { flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--accent);
+  background: var(--panel-2); color: var(--ink); font: 16px var(--sans); }
