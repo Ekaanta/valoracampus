@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { api, getToken, login, setupAdmin, signUp, streamChat, transcribe, uploadFile } from './api.js'
 import {
-  MIC, audioRunning, createSpeaker, duck, hush, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
+  MIC, audioRunning, createSpeaker, duck, listen, micSupported, openMic, prepareFillers, realSpeech, setVoicePrefs, speak, stopSpeaking, unlockAudio,
   voicePrefs, withoutEcho, talkOverOn, echoOfAnswer, vlog, voiceDebug,
 } from './voice.js'
 import { AccountPanel, ActivityPanel, AdminPanel, FilesPanel, HistoryPanel, MemoryPanel, SystemsPanel, VoicePanel } from './panels.jsx'
@@ -744,14 +744,31 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const back = () => {
       if (document.visibilityState !== 'visible') return
       unlockAudio()
+      // an answer may have been finished on the server while the app was closed: show the chat as it is now
+      setTimeout(() => {
+        const id = convRef.current
+        if (!id || busyRef.current) return
+        api(`/conversations/${id}`).then((rows) => {
+          if (convRef.current !== id || busyRef.current) return
+          setMessages((ms) => {
+            const last = rows[rows.length - 1]
+            const mine = ms[ms.length - 1]
+            const newer = rows.length > ms.length || (last && mine && last.role === 'assistant'
+              && (last.content || '').length > (mine.content || '').length)
+            return newer ? rows.map((m) => ({ ...m, tools: [] })) : ms
+          })
+        }).catch(() => {})
+      }, 600)
       if (talkRef.current) setTimeout(() => reopenRef.current('back in the app'), 350) // let the page settle first
     }
     const tap = () => {
       if (!talkRef.current) return
-      if (!audioRunning() || !mic.current || mic.current.lost?.()) { unlockAudio(); reopenRef.current('tap') }
+      if (!audioRunning() || !mic.current) { unlockAudio(); reopenRef.current('tap') }
     }
     const watch = setInterval(() => {
+      const ts = talkState.current
       if (talkRef.current && document.visibilityState === 'visible' && audioRunning() && !reopening.current
+          && !busyRef.current && !ts.speakingSince && !ts.replay // never while he speaks or thinks
           && (!mic.current || mic.current.lost?.())) { // (stopped audio waits for a tap: see above)
         reopenRef.current('the microphone went silent')
       }
@@ -908,6 +925,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }
     if (!(busyRef.current || ts.speakingSince)) return // the answer had ended meanwhile: this is a new question
     ++turnRef.current // the answer that is cut off must not change the state any more
+    // the server works answers out on its own (they go on when the app is closed): this one stops on purpose
+    if (busyRef.current && convRef.current) api(`/chat/cancel?conversation_id=${convRef.current}`, { method: 'POST' }).catch(() => {})
     abortRef.current?.abort()
     abortRef.current = null
     markBusy(false)
@@ -945,8 +964,9 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }
     if (!ts.replay && !ts.speakingSince && performance.now() - ts.quietSince < 700) return false // the echo of his last words
     if (ts.replay || ts.speakingSince) {
-      vlog('sound while Simon speaks: he goes silent, checking the words')
-      hush(true) // he must not talk on over the user, not even quieter
+      vlog('sound while Simon speaks: checking the words')
+      // He keeps talking (his own echo from the loudspeaker must never stop him) until the words are checked;
+      // if they are the user's he stops completely at once.
       if (!ts.barge) {
         const barge = { replay: ts.replay, continuing: !ts.replay && performance.now() - ts.speakingSince < 2500 }
         ts.barge = barge
@@ -967,11 +987,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const ts = talkState.current
     if (ts.barge !== barge || !talkRef.current || !(ts.replay || ts.speakingSince)) return // already decided
     const wav = mic.current?.peek?.()
-    if (!wav) { hush(false); return }
+    if (!wav) return
     let text = ''
-    try { text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim() } catch { hush(false); return }
+    try { text = ((await transcribe(wav, speechLang().slice(0, 2))) || '').trim() } catch { return }
     if (ts.barge !== barge || !talkRef.current) return
-    const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
+    const own = realSpeech(text) && userWords(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
     if (own) {
       vlog(`the user talks over Simon: "${own}" - he stops`)
       barge.cut = true
@@ -981,7 +1001,6 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       if (text) mic.current?.learnEcho()
       mic.current?.drop()
       ts.barge = null
-      hush(false)
     }
   }
 
@@ -1014,12 +1033,11 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       }
       if (barge) {
         ts.barge = null
-        const own = realSpeech(text) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
+        const own = realSpeech(text) && (barge.cut || userWords(text)) ? withoutEcho(text, `${heardRef.current} ${answerRef.current}`) : ''
         if (barge.cut) text = own || text // he already stopped for it: what they said is the question
         else {
           vlog(own ? `the user talks over Simon: "${own}"` : 'only Simon’s own voice: he carries on')
           if (!own) { // only Simon's own voice (or a noise): he simply carries on
-            hush(false)
             if (text) mic.current?.learnEcho()
             armClose()
             return
@@ -1465,6 +1483,15 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
       )}
     </div>
   )
+}
+
+/** Words heard while Simon talks count as the user's only if they are more than a stray word (speech
+    recognition makes up "Danke." or "Vielen Dank." from his echo or from silence), or a clear stop word. */
+function userWords(text) {
+  const words = (text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
+  if (/^(stop+|stopp+|halt|warte|wait|simon|moment|nein|no|hör auf|hey)$/.test(words.join(' '))) return true
+  if (words.length < 2) return false
+  return !/^(vielen dank|danke schön|danke sehr|thank you|thanks a lot|bis zum nächsten mal|tschüss zusammen)$/.test(words.join(' '))
 }
 
 const speakable = (text) => (text || '').replace(/\|/g, ' ').replace(/[*_#>`]/g, '').replace(/\s+/g, ' ').trim()

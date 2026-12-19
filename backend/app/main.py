@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -201,19 +202,101 @@ def _sse(events):
         yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
 
 
-@app.post("/api/chat")
-def chat(body: ChatIn, user: User = Depends(current_user)):
-    conv_id = ensure_conversation(body.conversation_id, body.message or "", user.id)
+class TurnJob:
+    """One answer, worked out in its own thread. The phone only watches it: if the app is closed or the phone
+    locks in the middle, the answer is still finished and saved (on an own server; on Vercel as long as the
+    function keeps running). The app cancels it on purpose when the user cuts in."""
 
-    def events():
-        yield {"type": "conversation", "id": conv_id}
-        yield from run_turn(conv_id, body.message, allow_paid=body.allow_paid, language=body.language,
+    def __init__(self):
+        self.events: list[dict] = []
+        self.done = False
+        self.cancel = threading.Event()
+        self.cond = threading.Condition()
+
+    def put(self, event: dict) -> None:
+        with self.cond:
+            self.events.append(event)
+            self.cond.notify_all()
+
+    def finish(self) -> None:
+        with self.cond:
+            self.done = True
+            self.cond.notify_all()
+
+    def watch(self):
+        at = 0
+        while True:
+            with self.cond:
+                while at >= len(self.events) and not self.done:
+                    self.cond.wait(timeout=20)
+                batch, at, over = self.events[at:], len(self.events), self.done
+            yield from batch
+            if over and at >= len(self.events):
+                return
+
+
+_jobs: dict[int, TurnJob] = {}  # conversation id -> the answer being worked out for it
+_jobs_lock = threading.Lock()
+
+
+def _start_job(conv_id: int, body: ChatIn, user: User) -> TurnJob:
+    job = TurnJob()
+    with _jobs_lock:
+        old = _jobs.get(conv_id)
+        if old and not old.done:
+            old.cancel.set()  # the user moved on: the old answer stops
+        _jobs[conv_id] = job
+
+    def work():
+        try:
+            job.put({"type": "conversation", "id": conv_id})
+            turn = run_turn(conv_id, body.message, allow_paid=body.allow_paid, language=body.language,
                             spoken=body.spoken, user_id=user.id, user_name=user.display_name or user.username,
                             username=user.username, interrupted=body.interrupted,
                             replace_last=body.replace_last, file_ids=body.files)
+            for event in turn:
+                if job.cancel.is_set():
+                    turn.close()
+                    break
+                job.put(event)
+        except Exception as err:  # never leave the phone waiting
+            job.put({"type": "error", "message": f"The answer failed: {err}", "retryable": True})
+        finally:
+            job.finish()
+            def forget():
+                time.sleep(60)
+                with _jobs_lock:
+                    if _jobs.get(conv_id) is job:
+                        del _jobs[conv_id]
+            threading.Thread(target=forget, daemon=True).start()
 
-    return StreamingResponse(_sse(events()), media_type="text/event-stream",
+    threading.Thread(target=work, name=f"turn-{conv_id}", daemon=True).start()
+    return job
+
+
+@app.post("/api/chat")
+def chat(body: ChatIn, user: User = Depends(current_user)):
+    conv_id = ensure_conversation(body.conversation_id, body.message or "", user.id)
+    running = _jobs.get(conv_id)
+    if body.message is None and running and not running.done and not running.cancel.is_set():
+        job = running  # asked again (e.g. the connection broke): follow the answer that is already being made
+    else:
+        job = _start_job(conv_id, body, user)
+    return StreamingResponse(_sse(job.watch()), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/cancel")
+def chat_cancel(conversation_id: int, user: User = Depends(current_user)):
+    """The user cut in: the answer being worked out for this chat stops (it is not saved)."""
+    with SessionLocal() as s:
+        conv = s.get(Conversation, conversation_id)
+        if not conv or conv.user_id != user.id:
+            raise HTTPException(404, "Conversation not found")
+    job = _jobs.get(conversation_id)
+    if job and not job.done:
+        job.cancel.set()
+    return {"ok": True}
 
 
 @app.get("/api/conversations")

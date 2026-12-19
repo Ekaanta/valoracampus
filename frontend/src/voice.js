@@ -622,7 +622,7 @@ export const MIC = {
   overEcho: 2.4, // ... and this many times louder than what is left of Simon's voice
   closeAfterMs: 120000, // the conversation ends by itself after this long without anybody talking
   maxOverSimonMs: 6000, // a recording over Simon's voice is written out after this long at the latest
-  checkOverSimonMs: 1000, // talking over Simon: after this much, the words so far are checked; if they are the user's he stops
+  checkOverSimonMs: 700, // talking over Simon: after this much, the words so far are checked; if they are the user's he stops
 }
 
 export const micSupported = () => typeof window !== 'undefined'
@@ -811,8 +811,8 @@ export async function openMic({ onSpeech, onUtterance }) {
 
   // the phone took the microphone away (the app went to the background, a phone call ...)
   // (iPhones also leave it "muted", or the audio stopped, without saying so: no sound for over two seconds)
-  const lost = () => closed || stream.getAudioTracks().every((tr) => tr.readyState === 'ended' || tr.muted)
-    || ctx.state !== 'running' || performance.now() - lastFrame > 2500
+  const lost = () => closed || stream.getAudioTracks().every((tr) => tr.readyState === 'ended')
+    || performance.now() - lastFrame > 4000
 
   return { close, finish, setMuted, learnEcho, peek, drop, lost, get talking() { return talking } }
 }
