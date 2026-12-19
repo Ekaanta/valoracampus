@@ -58,17 +58,9 @@ exchange / eBay order execution, email & calendar, PC file management, self-impr
 
 ## Run locally (Windows / Mac / Linux)
 
-Requirements: Docker, Python 3.11+, Node 20+.
+Requirements: Python 3.11+, Node 20+, a Postgres database (e.g. a free Neon database) or SQLite for tests.
 
-```bash
-cp .env.example .env                                   # set APP_PASSWORD etc.
-cp services/freellmapi.env.example services/freellmapi.env   # set ENCRYPTION_KEY
-docker compose up -d                                   # Postgres + Ollama + FreeLLMAPI
-docker compose exec ollama ollama pull qwen2.5:3b      # local fallback model
-```
-
-1. Open http://localhost:3001 (FreeLLMAPI), create the admin account, add free provider keys
-   (Google AI Studio, Groq, OpenRouter, …) on the **Keys** page, copy the unified key into `FREELLMAPI_KEY` in `.env`.
+1. `cp .env.example .env` and fill in `DATABASE_URL` and at least one AI key (e.g. `GROQ_API_KEY`).
 2. Backend:
    ```bash
    cd backend
@@ -108,52 +100,12 @@ calls the free tiers of Groq / Gemini / OpenRouter directly; everything else wor
 Every `git push` to `main` deploys automatically. On phones, open the link and use
 "Add to Home Screen" to install SIMON like an app.
 
-## Deploy on the server
+## Deploy on an own server (Docker, one command)
+
+See **[docs/SERVER.md](docs/SERVER.md)**. In short, on a Linux server with the domain's DNS pointing to it:
 
 ```bash
 git clone <repo> simon && cd simon
-cp .env.example .env && cp services/freellmapi.env.example services/freellmapi.env   # fill both
-docker compose --profile app up -d --build
-docker compose exec ollama ollama pull qwen2.5:7b      # pick a model that fits the server RAM
+cp .env.example .env && nano .env      # DOMAIN, DATABASE_URL, API keys
+sudo bash deploy/install.sh            # installs Docker, starts SIMON + HTTPS, starts again after every reboot
 ```
-
-SIMON listens on `127.0.0.1:8000`. Put Nginx or Caddy with a domain and HTTPS in front of it
-(HTTPS is required for the microphone on phones). FreeLLMAPI's dashboard stays on `127.0.0.1:3001`;
-reach it with an SSH tunnel: `ssh -L 3001:localhost:3001 user@server`.
-
-Minimum server: 4 vCPU, 8 GB RAM, 40 GB disk (Ollama 3B model). Recommended: 16 GB RAM for 7–8B models;
-a GPU makes local models much faster. Ubuntu 22.04/24.04 + Docker.
-
-## Extending SIMON
-
-**Change the interface** (sphere, colours, texts, layout) – see [docs/FRONTEND.md](docs/FRONTEND.md).
-
-**Users and settings without code** – sign in as an administrator and open the gear icon (Verwaltung):
-create users (each has their own conversations, memory and reminders), reset passwords, disable or delete
-accounts, and change Simon's name, home city, time zone, default language, default voices, speaking pace and
-extra instructions. The first account (created on the setup page) is the administrator.
-In the same place: **AI models** – add any OpenAI-compatible service with its key (ready-made entries for
-NVIDIA Build, OpenRouter, Groq, Cerebras, Gemini, Mistral, Ollama and LM Studio), test it, use it first or as
-a fallback, switch models off or remove them; with "paid models without asking" (when a subscription or
-credit is active) paid models marked "use first" answer first – and **Voices** – add any Fish Audio voice by pasting the
-address of its page on fish.audio.
-
-**Add a tool** – one function in `backend/app/tools.py`:
-
-```python
-@tool("get_joke", "Tell a random joke.", {"topic": {"type": "string"}})
-def _joke(args, ctx):
-    return {"joke": "..."}
-```
-
-Add `sensitive=True, summarize=lambda a: "..."` if it spends money, publishes or deletes.
-
-**Add an AI provider** – add its key in the FreeLLMAPI dashboard (no code change). For a provider FreeLLMAPI
-does not support, add a `Provider(...)` entry in `LLMRouter.__init__` in `backend/app/llm.py`.
-
-**Change voice / language** – German is the default; every device can switch DE/EN in the top bar. Voices: `TTS_VOICE_DE` (default `de-DE-ConradNeural`, female: `de-DE-KatjaNeural`) and `TTS_VOICE_EN` in `.env`. With `FISH_AUDIO_KEY` set, German is spoken by the Fish Audio narrator voice `FISH_VOICE_ID` (default "Jens Deutsche Stimme", a licensed voice) through the free model `s2.1-pro-free` only, streamed so it starts within about a second; any Fish error falls back to the standard voice.
-
-## AI providers
-
-See [docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md) for the evaluation of all 20 requested providers
-(free vs. trial vs. paid, limits, privacy, commercial use) and the real request test results.

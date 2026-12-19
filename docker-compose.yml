@@ -1,58 +1,65 @@
-# Local development:  docker compose up -d            (db + ollama + freellmapi)
-# On the server:      docker compose --profile app up -d --build   (also runs SIMON itself)
+# SIMON on an own server. Everything starts with one command (see docs/SERVER.md):
+#
+#   docker compose up -d --build
+#
+# - simon: the app (web app + API). Keys and settings come from the .env file next to this file.
+# - caddy: the web server in front. It gets and renews the HTTPS certificate for DOMAIN by itself.
+# - db:    optional own Postgres database on this server:  docker compose --profile localdb up -d --build
+#          (then DATABASE_URL in .env must point to it, see .env.example). Without it the database given in
+#          DATABASE_URL is used (for example the current Neon database, so no data has to move).
+#
+# "restart: always" + Docker started at boot = SIMON comes back by itself after every server reboot.
+
 services:
-  db:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: simon
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-simon}
-      POSTGRES_DB: simon
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - db-data:/var/lib/postgresql/data
-
-  ollama:
-    image: ollama/ollama:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama-data:/root/.ollama
-
-  freellmapi:
-    image: ghcr.io/tashfeenahmed/freellmapi:latest
-    restart: unless-stopped
-    env_file:
-      - services/freellmapi.env
-    environment:
-      NODE_ENV: production
-      PORT: 3001
-    ports:
-      - "127.0.0.1:3001:3001"
-    volumes:
-      - freellmapi-data:/app/server/data
-
   simon:
     build: .
-    profiles: ["app"]
-    restart: unless-stopped
-    env_file:
-      - .env
+    image: simon:latest
+    restart: always
+    env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://simon:${POSTGRES_PASSWORD:-simon}@db:5432/simon
-      FREELLMAPI_URL: http://freellmapi:3001/v1
-      OLLAMA_URL: http://ollama:11434/v1
       FRONTEND_DIST: /app/frontend/dist
-    ports:
-      - "127.0.0.1:8000:8000"
+      SIMON_SCHEDULER: "1"   # routines are carried out even while the app is closed
+    expose:
+      - "8000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: always
     depends_on:
-      - db
-      - freellmapi
-      - ollama
+      - simon
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. DOMAIN=simon.life}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  db:
+    image: postgres:16-alpine
+    profiles: ["localdb"]
+    restart: always
+    environment:
+      POSTGRES_USER: simon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-password}
+      POSTGRES_DB: simon
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U simon"]
+      interval: 10s
+      retries: 5
 
 volumes:
+  caddy-data:
+  caddy-config:
   db-data:
-  ollama-data:
-  freellmapi-data:

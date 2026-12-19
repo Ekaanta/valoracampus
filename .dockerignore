@@ -1,0 +1,16 @@
+# kept out of the Docker image (and the keys never go in: they come from .env at start)
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc
+**/.venv
+.vercel
+client
+docs/*.pdf
+services
+scripts
+*.log

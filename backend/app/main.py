@@ -49,6 +49,13 @@ except Exception as err:  # the API still starts; /api/health reports the proble
     print(f"[SIMON] database not ready: {err}")
 
 
+@app.on_event("startup")
+def _start_background_work():
+    """On an own server (SIMON_SCHEDULER=1): routines are carried out even while the app is closed."""
+    from . import scheduler
+    scheduler.start()
+
+
 # ------------------------------------------------------------------ accounts
 class LoginIn(BaseModel):
     username: str
