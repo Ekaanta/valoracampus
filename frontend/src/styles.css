@@ -1514,3 +1514,13 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .card-window.fit > .videos { flex: 1 1 auto; min-height: 0; max-width: none; overflow-y: auto; }
 .card-window.fit > .videos.one { justify-content: center; }
 .card-window.fit > .webcard { flex: 1 1 auto; min-height: 0; }
+
+/* web search links: every card stays inside the screen on iPhone (Safari) too - long titles end with "…",
+   the ↗ icon always shows on the right */
+.msg-ai { min-width: 0; max-width: 100%; }
+.linklist { display: flex; flex-direction: column; max-width: 100%; overflow: hidden; }
+.linklist li { display: block; width: 100%; max-width: 100%; overflow: hidden; }
+.linklist a { box-sizing: border-box; width: 100%; max-width: 100%; overflow: hidden; }
+.linklist .grow { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; }
+.linklist b, .linklist small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linklist .icon { flex: none; }
