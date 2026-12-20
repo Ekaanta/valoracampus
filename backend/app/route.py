@@ -21,6 +21,8 @@ KINDS = [
     ("file", r"\b(erstell|create|mach|schreib|generier|export)\w*\b.*\b(datei|pdf|word|docx|tabelle|csv|excel|file|spreadsheet|dokument|document)"),
     ("photos", r"\b(zeig\w* (mir )?(ein |einige |ein paar )?(bild|bilder|foto|fotos)|show (me )?(a |some )?(picture|pictures|photo|photos|images?) of|bilder von|fotos von|pictures of|photos of)"),
     ("image", r"\b(zeichne|male|malen|draw|paint|bild (von|eines|einer|mit)|picture of|image of|erstell\w* (ein|mir ein) bild|create an? (image|picture))"),
+    ("videos", r"\b(spiel\w*|abspielen|play|anschauen|ansehen|watch|zeig\w*|show|such\w*|find\w*)\b.*\b(videos?|clips?|musikvideo|music video|trailer|song|lied)\b|\byoutube\b"),
+    ("web", r"\b(öffne|oeffne|open|zeig\w* (mir )?die (seite|webseite|website))\b.*\b(seite|webseite|website|www\.|\.(de|com|org|net))|\b(öffne|open)\s+\S+\.(de|com|org|net|io)\b"),
     ("video", r"\b(video|clip|reel|film)\b"),
     ("weather", r"\b(wetter|regen|regnet|temperatur|grad|sonnig|schnee|schneit|gewitter|wind|weather|rain|temperature|forecast|snow|sunny)\b"),
     ("price", r"\b(bitcoin|btc|ethereum|eth|krypto\w*|crypto\w*|aktie\w*|börse|kurs|kurse|stock\w*|dax|nasdaq|dow|wechselkurs|exchange rate|umrechn\w*|convert)\b"),
@@ -109,7 +111,7 @@ TOOL_KINDS = {
     "get_weather": "weather", "get_crypto": "price", "get_stock": "price", "convert_currency": "price",
     "prepare_crypto_trade": "price", "get_news": "news", "web_search": "search", "read_webpage": "search",
     "wikipedia": "search", "wiki": "search", "search_memory": "search", "create_image": "image", "search_images": "photos",
-    "create_video": "video", "create_talking_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
+    "create_video": "video", "search_videos": "videos", "open_website": "web", "create_talking_video": "video", "create_file": "file", "read_document": "document", "show_route": "route",
     "create_event": "calendar", "create_reminder": "calendar", "list_reminders": "calendar",
     "cancel_reminder": "calendar", "draft_email": "email", "morning_briefing": "briefing", "set_prompt": "prompt",
 }
