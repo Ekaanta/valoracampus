@@ -791,6 +791,15 @@ class SceneIn(BaseModel):
     shape: str = "portrait"
 
 
+@app.get("/api/web/check")
+async def web_check(url: str, user: User = Depends(current_user)):
+    """Before the app's browser window opens a link: may the page be shown inside the app (and the player
+    address of a YouTube or Vimeo video)? Pages that forbid it open in Safari instead."""
+    if not re.match(r"https?://", url or "") or len(url) > 2000:
+        raise HTTPException(400, "Give a web address")
+    return await asyncio.to_thread(tools.frame_check, url)
+
+
 @app.post("/api/video/picture")
 async def video_picture(body: SceneIn, user: User = Depends(current_user)):
     """One picture for a scene of a video the app is producing (kept like every picture Simon makes)."""
