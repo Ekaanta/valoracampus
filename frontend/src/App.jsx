@@ -18,6 +18,7 @@ import Look from './Look.jsx'
 import Interpreter from './Interpreter.jsx'
 import { PresetsChip, PromptEditor, PromptPills, promptLabel, usePrompts } from './Prompts.jsx'
 import { DownloadButton, PasswordInput, VoiceDebug, ZoomImage } from './controls.jsx'
+import { VideosCard, WebCard, WebWindow, catchLinks, useWeb } from './web.jsx'
 
 export default function App() {
   useLang() // re-render everything when the interface language changes
@@ -41,7 +42,16 @@ export default function App() {
   }, [])
   if (setupNeeded === null) return null
   if (setupNeeded && !authed) return <Setup onDone={() => { setSetupNeeded(false); setAuthed(true) }} />
-  return authed ? <Shell /> : <Login onDone={() => setAuthed(true)} allowSignup={allowSignup} />
+  return authed ? <WebLinks><Shell /></WebLinks> : <Login onDone={() => setAuthed(true)} allowSignup={allowSignup} />
+}
+
+/** Every outgoing link opens in Simon's own browser window (web.jsx), which sits above everything. */
+function WebLinks({ children }) {
+  useEffect(() => {
+    document.addEventListener('click', catchLinks)
+    return () => document.removeEventListener('click', catchLinks)
+  }, [])
+  return <>{children}<WebWindow /></>
 }
 
 function ThemeToggle({ className = '' }) {
@@ -464,6 +474,14 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
   const [muted, setMutedState] = useState(false)
   const mutedRef = useRef(false)
   const restState = () => (talkRef.current && !mutedRef.current ? 'listening' : 'idle')
+  // while Simon's browser window is open or a video plays, he does not listen (the video's sound is not the user)
+  const web = useWeb()
+  const webBusyRef = useRef(false)
+  useEffect(() => {
+    webBusyRef.current = web.busy
+    if (web.busy) { stopSpeaking(); duck(false); talkState.current.barge = null }
+    mic.current?.setMuted(web.busy || mutedRef.current)
+  }, [web.busy])
   const [hiddenPic, setHiddenPic] = useState(null) // a picture the user closed (the sphere shows again)
   const [prompts, setPrompts] = usePrompts(convId) // Session Setup (this chat), Personality, Behavior
   const [editing, setEditing] = useState(null) // the prompt open in the editor
@@ -668,7 +686,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
           setPrompts((p) => ({ ...p, [ev.kind]: ev.text }))
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev] }))
         }
-        else if (['chart', 'link', 'links', 'gallery', 'weather', 'talk', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
+        else if (['chart', 'link', 'links', 'gallery', 'videos', 'web', 'weather', 'talk', 'image', 'video', 'approval', 'email', 'event', 'wiki', 'file'].includes(ev.type)) { // a new video starts producing at once
           patchLast((m) => ({ ...m, cards: [...(m.cards || []), ev.type === 'video' ? { ...ev, fresh: true } : ev] }))
         }
         else if (ev.type === 'paid_required') patchLast((m) => ({ ...m, paid: ev }))
@@ -729,7 +747,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
         if (!talkRef.current) { m?.close(); return }
         if (!m) continue
         mic.current = m
-        if (mutedRef.current) m.setMuted(true)
+        if (mutedRef.current || webBusyRef.current) m.setMuted(true)
         if (!busyRef.current && !talkState.current.speakingSince) setOrb(mutedRef.current ? 'idle' : 'listening')
         setInterim(audioRunning() ? '' : t('tapToListen'))
         armClose()
@@ -807,6 +825,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     }
     mic.current = m
     if (mutedRef.current) { m.setMuted(true); setInterim(t('mutedNote')) } // started while muted
+    else if (webBusyRef.current) m.setMuted(true) // a video is playing
     armClose()
   }
 
@@ -831,7 +850,7 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
     const on = !mutedRef.current
     mutedRef.current = on
     setMutedState(on)
-    mic.current?.setMuted(on)
+    mic.current?.setMuted(on || webBusyRef.current)
     if (on) { talkState.current.barge = null; duck(false) } // what was being heard is dropped
     if (!talkRef.current) return
     setInterim(on ? t('mutedNote') : '')
@@ -1278,8 +1297,8 @@ function ChatView({ convId, setConvId, onChanged, orb, setOrb, onNew, voices, me
             </div>
           ) : showCards ? (
             <div className="pic-stage card-stage">
-              <div className={shownCards.length === 1 && shownCards[0].type === 'gallery' ? 'card-window fit' : 'card-window'}>
-                {shownCards.map((c, k) => <Card key={k} card={c} onDecide={(id, v) => decide(messages.lastIndexOf(lastAi), id, v)} />)}
+              <div className={shownCards.length === 1 && ['gallery', 'videos', 'web'].includes(shownCards[0].type) ? 'card-window fit' : 'card-window'}>
+                {shownCards.map((c, k) => <Card key={k} card={c} big onDecide={(id, v) => decide(messages.lastIndexOf(lastAi), id, v)} />)}
               </div>
               <div className="pic-actions">
                 <button type="button" className="cbtn" onClick={() => setHiddenPic(cardsKey)} aria-label={t('backToSphere')} title={t('backToSphere')}>
@@ -1760,8 +1779,10 @@ function CodeBlock({ lang, code }) {
 
 const fmtBytes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1e3))} KB`)
 
-function Card({ card, onDecide }) {
+function Card({ card, onDecide, big = false }) {
   if (card.type === 'chart') return <Chart {...card} />
+  if (card.type === 'videos') return <VideosCard card={card} big={big} /> // videos from YouTube: tap = fullscreen
+  if (card.type === 'web') return <WebCard card={card} big={big} /> // a web page in Simon's browser window
   if (card.type === 'prompt') { // Simon saved an instruction (Session Setup, Personality or Behavior)
     return (
       <div className="promptcard"><Icon name="check" size={15} />

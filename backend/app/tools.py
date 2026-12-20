@@ -525,6 +525,157 @@ def _search_images(args: dict, ctx: ToolContext) -> dict:
             "note": "The pictures are visible to the user in the chat. Say briefly what they show; do not list links."}
 
 
+# ------------------------------------------------------------- videos and the app's own browser window
+YT_ID = re.compile(r"(?:youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/|v/)|youtu\.be/)([\w-]{11})")
+VIMEO_ID = re.compile(r"vimeo\.com/(?:video/)?(\d{6,})")
+ONE_VIDEO = re.compile(r"\b(videos|clips|mehrere|several|ein paar|einige|some|liste|list|auswahl|choice)\b", re.I)
+
+
+def embed_url(url: str) -> str | None:
+    """The player address of a YouTube or Vimeo video (shown inside the app), else None.
+    playsinline=0: on the iPhone a tap on play opens the video in fullscreen."""
+    m = YT_ID.search(url or "")
+    if m:
+        return f"https://www.youtube-nocookie.com/embed/{m.group(1)}?playsinline=0&rel=0&modestbranding=1&autoplay=1"
+    m = VIMEO_ID.search(url or "")
+    if m:
+        return f"https://player.vimeo.com/video/{m.group(1)}?playsinline=0&autoplay=1"
+    return None
+
+
+def frame_check(url: str) -> dict:
+    """Whether a web page may be shown inside the app's browser window. Many sites forbid it
+    (X-Frame-Options or Content-Security-Policy frame-ancestors); those open in Safari instead."""
+    embed = embed_url(url)
+    if embed:
+        return {"url": url, "embed": embed, "frameable": True, "video": True}
+    if not _is_public(url):
+        return {"url": url, "frameable": False, "reason": "not a public web page"}
+    try:
+        with HTTP.stream("GET", url, headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+                                                              "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"}) as r:
+            final = str(r.url)
+            xfo = (r.headers.get("x-frame-options") or "").lower()
+            csp = (r.headers.get("content-security-policy") or "").lower()
+            title = ""
+            if "html" in (r.headers.get("content-type") or ""):
+                head = b""
+                for chunk in r.iter_bytes():
+                    head += chunk
+                    if len(head) > 60000 or b"</title>" in head.lower():
+                        break
+                m = re.search(rb"(?is)<title[^>]*>(.*?)</title>", head)
+                if m:
+                    import html as _html
+                    title = " ".join(_html.unescape(m.group(1).decode("utf-8", "replace")).split())[:140]
+    except Exception as err:
+        return {"url": url, "frameable": False, "reason": f"not reachable ({type(err).__name__})"}
+    ancestors = re.search(r"frame-ancestors([^;]*)", csp)
+    blocked = ("deny" in xfo or "sameorigin" in xfo
+               or (ancestors is not None and "*" not in ancestors.group(1).split())
+               or not final.startswith("https://"))  # an http page cannot be shown inside the https app
+    return {"url": final, "frameable": not blocked, "title": title,
+            **({"reason": "the site does not allow being shown inside other apps"} if blocked else {})}
+
+
+def _yt_search(query: str, limit: int) -> list[dict]:
+    """YouTube's own result page (free, no key): video ids, titles, lengths, channels."""
+    import json as _json
+    r = HTTP.get("https://www.youtube.com/results", params={"search_query": query, "hl": "de"},
+                 headers={"Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+                          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"},
+                 cookies={"CONSENT": "YES+1"})
+    m = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text, re.S)
+    if not m:
+        return []
+    out = []
+
+    def walk(node):
+        if len(out) >= limit:
+            return
+        if isinstance(node, dict):
+            v = node.get("videoRenderer")
+            if isinstance(v, dict) and v.get("videoId"):
+                text = lambda x: "".join(p.get("text", "") for p in (x or {}).get("runs", [])) or (x or {}).get("simpleText", "")
+                out.append({"id": v["videoId"], "title": text(v.get("title"))[:140],
+                            "duration": text(v.get("lengthText")), "publisher": text(v.get("ownerText"))})
+                return
+            for x in node.values():
+                walk(x)
+        elif isinstance(node, list):
+            for x in node:
+                walk(x)
+    walk(_json.loads(m.group(1)))
+    return out
+
+
+@tool("search_videos",
+      "Find EXISTING videos on the internet (YouTube) and show them in the app's player, where the user taps play "
+      "and the video opens in fullscreen: music, trailers, tutorials, news clips, documentaries, \"play me ...\", "
+      "\"show me a video of ...\". Use create_video only when the user wants a NEW video made.",
+      {"query": {"type": "string", "description": "search words as the user would type them on YouTube"},
+       "count": {"type": "integer", "description": "1 when the user wants to watch a video (the default), "
+                                                   "up to 6 when they want several to choose from"}},
+      ["query"])
+def _search_videos(args: dict, ctx: ToolContext) -> dict:
+    query = str(args.get("query") or "").strip()
+    if not query:
+        return {"error": "Give query."}
+    many = bool(ONE_VIDEO.search(ctx.user_message or "")) or int(args.get("count") or 1) > 1
+    count = max(2, min(int(args.get("count") or 4), 6)) if many else 1
+    found, last_error = [], None
+    try:  # YouTube's own search first: real YouTube results with ids
+        found = _yt_search(query, count + 2)
+    except Exception as err:
+        last_error = err
+    if not found:  # the free search engine's video search as a backup
+        try:
+            from ddgs import DDGS
+            for h in DDGS().videos(query, max_results=count * 3):
+                m = YT_ID.search(h.get("content") or h.get("embed_url") or "")
+                if m:
+                    found.append({"id": m.group(1), "title": (h.get("title") or "")[:140],
+                                  "duration": h.get("duration") or "", "publisher": h.get("uploader") or h.get("publisher") or ""})
+        except Exception as err:
+            last_error = err
+    seen, items = set(), []
+    for v in found:
+        if v["id"] in seen:
+            continue
+        seen.add(v["id"])
+        url = f"https://www.youtube.com/watch?v={v['id']}"
+        items.append({**v, "url": url, "embed": embed_url(url), "thumb": f"https://i.ytimg.com/vi/{v['id']}/hqdefault.jpg"})
+    items = items[:count]
+    if not items:
+        return {"error": f"No videos found right now ({last_error or 'no results'}). Try other words."}
+    ctx.ui.append({"type": "videos", "query": query, "items": items})
+    return {"shown_to_user": len(items), "videos": [{"title": v["title"], "duration": v["duration"], "channel": v["publisher"]} for v in items],
+            "note": "The video player is visible in the app; one tap on play opens the video in fullscreen. Say in "
+                    "one short sentence what you found. Do not read out links."}
+
+
+@tool("open_website",
+      "Show a web page inside the app's own browser window (the user can scroll, tap links and play videos in it). "
+      "Use it when the user wants to SEE or open a website (\"open Spiegel.de\", \"zeig mir die Seite\"). A YouTube "
+      "or Vimeo link opens in the video player.",
+      {"url": {"type": "string", "description": "full address with https://"},
+       "title": {"type": "string", "description": "short name of the page"}},
+      ["url"])
+def _open_website(args: dict, ctx: ToolContext) -> dict:
+    url = str(args.get("url") or "").strip()
+    if url and not re.match(r"https?://", url):
+        url = "https://" + url
+    check = frame_check(url)
+    title = str(args.get("title") or "").strip()[:120] or check.get("title") or urlparse(check["url"]).netloc
+    ctx.ui.append({"type": "web", "url": check["url"], "embed": check.get("embed"), "title": title,
+                   "frameable": check["frameable"]})
+    if check["frameable"]:
+        return {"shown_to_user": True, "note": "The page is open in the app's browser window. Confirm in one short sentence."}
+    return {"shown_to_user": True, "frameable": False,
+            "note": "This site does not allow being shown inside the app; the user sees a button that opens it in "
+                    "Safari. Tell them that in one short sentence."}
+
+
 @tool("read_webpage", "Open a web page and read its text content.",
       {"url": {"type": "string"}}, ["url"])
 def _read_webpage(args: dict, ctx: ToolContext) -> dict:
