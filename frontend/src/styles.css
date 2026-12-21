@@ -77,6 +77,12 @@
 /* ============================================================ base */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* Installed on the Home Screen (iPhone 15 Pro and others): iOS can open the app one status bar too short,
+   leaving an empty band under the input box. A page as tall as the whole screen (100vh) makes iOS grow the
+   app to full height; then 100dvh (.os) fills it too. A browser tab keeps 100%, where 100vh is too tall. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body { height: 100vh; }
+}
 html { background: var(--bg); }
 body {
   color: var(--ink); font: 15px/1.5 var(--sans);
