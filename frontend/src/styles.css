@@ -1524,3 +1524,9 @@ html, body, #root { overflow-x: clip; max-width: 100%; }
 .linklist .grow { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; }
 .linklist b, .linklist small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .linklist .icon { flex: none; }
+
+/* The whole screen on every iPhone: the app's height is measured (--app-h, see main.jsx), because some iPhones
+   report a home-screen app one status bar shorter than the screen (an empty strip at the bottom) */
+.os { height: var(--app-h, 100dvh); }
+html.ios-app, html.ios-app body { overflow: hidden; overscroll-behavior: none; }
+html.ios-app body, html.ios-app #root { min-height: var(--app-h, 100%); }
