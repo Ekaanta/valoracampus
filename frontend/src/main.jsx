@@ -11,8 +11,11 @@ const fixHeight = () => { fixedHeight = window.innerHeight; document.documentEle
 // the on-screen keyboard: the page gets much shorter at the same width (the sphere then fits the space left)
 const keyboard = () => document.documentElement.classList.toggle('keyboard', window.innerHeight < fixedHeight - 150)
 fixHeight()
+// the Home Screen app can open one status bar short and grow to full height a moment later: size the sphere for that
+const installed = window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches
 const onResize = () => {
   if (window.innerWidth !== fixedWidth) { fixedWidth = window.innerWidth; fixHeight() }
+  else if (installed && window.innerHeight > fixedHeight) fixHeight()
   keyboard()
 }
 window.addEventListener('resize', onResize)
