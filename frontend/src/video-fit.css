@@ -1,0 +1,8 @@
+/* Video in the window where the sphere is: the whole 16:9 picture always fits (no cropping, no scrollbar beside it)
+   on computer, tablet and phone. The player takes the window's height and gets only as wide as that allows. */
+.card-window.fit > .videos { container-type: size; align-items: center; }
+.card-window.fit > .videos.one { overflow: hidden; }
+.card-window.fit > .videos .vplayer { width: min(100%, calc((100cqh - 54px) * 16 / 9)); flex: none; }
+.card-window.fit > .videos:not(.one) .vplayer { width: min(100%, calc((100cqh - 124px) * 16 / 9)); }
+.card-window.fit > .videos .videos-list { width: 100%; }
+.card-window.fit > .videos .vplayer figcaption b { -webkit-line-clamp: 1; }
