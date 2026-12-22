@@ -2,6 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './styles.css'
+import './video-fit.css'
 
 // The sphere keeps one size: the screen height when Simon opens decides it once (CSS --vh0). The keyboard,
 // the browser's toolbars or an opened menu do not change it; only turning the phone (a new width) does.
