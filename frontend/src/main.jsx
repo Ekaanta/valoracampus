@@ -5,33 +5,22 @@ import './styles.css'
 
 // The sphere keeps one size: the screen height when Simon opens decides it once (CSS --vh0). The keyboard,
 // the browser's toolbars or an opened menu do not change it; only turning the phone (a new width) does.
-/* The app's height (CSS --app-h). An iPhone home-screen app with the see-through status bar is told a page
-   about one status bar shorter than the screen (an iOS bug; it shows as an empty strip at the bottom on some
-   phones, e.g. the iPhone 15 Pro). There the real screen height is used. The keyboard makes the page much
-   shorter: then the reported height counts as before. */
-const iosApp = /iPhone|iPad|iPod/.test(navigator.userAgent)
-  && (window.navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches)
-if (iosApp) document.documentElement.classList.add('ios-app')
-const appHeight = () => {
-  const reported = Math.max(window.innerHeight, document.documentElement.clientHeight)
-  if (!iosApp) return reported
-  const portrait = window.innerHeight >= window.innerWidth
-  const screenH = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)
-  const visible = window.visualViewport?.height || window.innerHeight
-  const short = screenH - reported
-  return short > 0 && short <= 120 && visible > screenH - 170 ? screenH : reported
-}
 let fixedWidth = window.innerWidth
-let fixedHeight = appHeight()
-const setAppHeight = () => document.documentElement.style.setProperty('--app-h', `${appHeight()}px`)
-const fixHeight = () => { fixedHeight = appHeight(); document.documentElement.style.setProperty('--vh0', `${fixedHeight}px`) }
+let fixedHeight = window.innerHeight
+const fixHeight = () => { fixedHeight = window.innerHeight; document.documentElement.style.setProperty('--vh0', `${fixedHeight}px`) }
 // the on-screen keyboard: the page gets much shorter at the same width (the sphere then fits the space left)
 const keyboard = () => document.documentElement.classList.toggle('keyboard', window.innerHeight < fixedHeight - 150)
 fixHeight()
-setAppHeight()
+/* Installed on the Home Screen (iPhone 15 Pro and others): iOS can open the app one status bar too short,
+   leaving an empty band under the input box. A page as tall as the whole screen (100vh) makes iOS grow the
+   app to full height; the layout (100dvh) then fills it. The app is never made taller than the space iOS
+   really gives it, so nothing (the input box) is cut off at the bottom. A browser tab keeps 100%. */
+const installed = window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches
+  || window.navigator.standalone === true
+if (installed) { document.documentElement.style.height = '100vh'; document.body.style.height = '100vh' }
 const onResize = () => {
   if (window.innerWidth !== fixedWidth) { fixedWidth = window.innerWidth; fixHeight() }
-  setAppHeight()
+  else if (installed && window.innerHeight > fixedHeight) fixHeight() // the app grew to full height a moment after opening
   keyboard()
 }
 window.addEventListener('orientationchange', () => setTimeout(onResize, 300))
