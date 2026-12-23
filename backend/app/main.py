@@ -17,13 +17,13 @@ import edge_tts
 import jwt
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from . import files, media, store, tools, wiki
+from . import files, heygen, media, store, tools, wiki
 from . import voice as fish
 from .accounts import (admin_user, check_password, claim_existing_data, create_user, current_user, hash_password,
                        issue_token, public, users_exist, valid_password)
@@ -739,7 +739,7 @@ def library(user: User = Depends(current_user)):
     with SessionLocal() as s:
         media_rows = s.execute(select(Picture.key, Picture.mime, Picture.prompt, Picture.created_at,
                                       func.length(Picture.data), Picture.name)
-                               .where(Picture.user_id == user.id).order_by(Picture.id.desc()).limit(300)).all()
+                               .where(Picture.user_id == user.id, Picture.mime != heygen.WORKING).order_by(Picture.id.desc()).limit(300)).all()
         files_rows = s.scalars(select(Attachment).where(Attachment.user_id == user.id)
                                .order_by(Attachment.id.desc()).limit(300)).all()
     shown = ("image/", "video/")
@@ -844,6 +844,100 @@ async def video_clip(body: ClipIn, user: User = Depends(current_user)):
     return {"url": f"/api/media/{new_key}", "service": service}
 
 
+class HeyGenIn(BaseModel):
+    card_id: str = Field(..., min_length=6, max_length=40)
+    picture: str = Field(..., max_length=300)  # /api/media/<key>: the person Simon made
+    script: str = Field(..., min_length=3, max_length=heygen.MAX_SCRIPT)
+    lang: str = Field("de", min_length=2, max_length=5)
+    gender: str = "female"
+    title: str = "Video"
+
+
+def _heygen_state(key: str) -> dict:
+    """{state: none | working | done | failed, url}. A finished video is stored in My files here."""
+    with SessionLocal() as s:
+        row = s.scalars(select(Picture).where(Picture.key == key)).first()
+        if not row:
+            return {"state": "none"}
+        if row.mime != heygen.WORKING:
+            return {"state": "done", "url": f"/api/media/{key}"}
+        video_id = row.data[len(heygen.MARK):].decode()
+        if not video_id:  # being started right now, or the server stopped in the middle of it
+            made = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=utcnow().tzinfo)
+            if utcnow() - made < timedelta(minutes=3):
+                return {"state": "working"}
+            s.delete(row)
+            s.commit()
+            return {"state": "none"}
+        try:
+            info = heygen.video(video_id)
+        except heygen.HeyGenError as err:
+            if err.code == "busy":
+                return {"state": "working"}  # asked again in a few seconds
+            log_activity("heygen_error", f"HeyGen: {err}", user_id=row.user_id)
+            return {"state": "failed", "error": err.code}
+        if info.get("status") == "failed":
+            log_activity("heygen_error", f"HeyGen: {info.get('failure_message') or info.get('failure_code')}"[:300], user_id=row.user_id)
+            s.delete(row)  # the button can be tapped again
+            s.commit()
+            return {"state": "failed", "error": "failed"}
+        if info.get("status") != "completed" or not info.get("video_url"):
+            return {"state": "working"}
+        data = heygen.download(info["video_url"])
+        if data:
+            row.data = data
+        row.mime = "video/mp4"
+        s.commit()
+    return {"state": "done", "url": f"/api/media/{key}"}
+
+
+@app.post("/api/talk/heygen")
+def heygen_start(body: HeyGenIn, user: User = Depends(current_user)):
+    """The user tapped the paid button: HeyGen makes the talking video. One video per card, also on a second tap."""
+    if not heygen.enabled():
+        raise HTTPException(503, "key")
+    key = heygen.row_key(user.id, body.card_id)
+    state = _heygen_state(key)
+    if state["state"] in ("working", "done"):
+        return state
+    with SessionLocal() as s:
+        pic = s.scalars(select(Picture).where(Picture.key == body.picture.rstrip("/").split("/")[-1],
+                                              Picture.user_id == user.id)).first()
+        if not pic or not pic.mime.startswith("image/"):
+            raise HTTPException(404, "Picture not found")
+        image, mime = pic.data, pic.mime
+        used = s.scalar(select(func.count(ActivityLog.id)).where(
+            ActivityLog.kind == "heygen_started", ActivityLog.created_at > utcnow() - timedelta(days=1)))
+        if used >= settings.heygen_daily_limit:
+            raise HTTPException(429, "limit")
+        s.add(Picture(key=key, user_id=user.id, prompt=(body.title or "Video")[:2000], mime=heygen.WORKING, data=heygen.MARK))
+        try:
+            s.commit()  # claimed first: two taps at the same moment start one video
+        except IntegrityError:
+            return {"state": "working"}
+    try:
+        video_id = heygen.start(image, mime, body.script, body.lang[:2].lower(),
+                                "male" if body.gender == "male" else "female", body.title)
+    except Exception as err:
+        with SessionLocal() as s:
+            s.execute(delete(Picture).where(Picture.key == key))
+            s.commit()
+        log_activity("heygen_error", f"HeyGen: {type(err).__name__}: {err}"[:300], user_id=user.id)
+        raise HTTPException(502, err.code if isinstance(err, heygen.HeyGenError) else "failed")
+    with SessionLocal() as s:
+        row = s.scalars(select(Picture).where(Picture.key == key)).first()
+        row.data = heygen.MARK + video_id.encode()
+        s.commit()
+    log_activity("heygen_started", f"HeyGen video started (about ${heygen.estimate(body.script):.2f})",
+                 {"video_id": video_id}, user_id=user.id)
+    return {"state": "working"}
+
+
+@app.get("/api/talk/heygen/{card_id}")
+def heygen_state(card_id: str, user: User = Depends(current_user)):
+    return _heygen_state(heygen.row_key(user.id, card_id)) if heygen.enabled() else {"state": "none"}
+
+
 @app.post("/api/media/upload")
 async def media_upload(file: UploadFile = File(...), name: str = Form(""), user: User = Depends(current_user)):
     """A video the app made (talking video): kept in My files like Simon's pictures."""
@@ -867,6 +961,14 @@ def media_file(key: str):
         pic = s.scalars(select(Picture).where(Picture.key == key)).first()
     if not pic:
         raise HTTPException(404, "Not found")
+    if pic.data.startswith(heygen.MARK):  # a big HeyGen video stays there; its links expire, so always a fresh one
+        try:
+            url = heygen.video(pic.data[len(heygen.MARK):].decode()).get("video_url")
+        except heygen.HeyGenError:
+            url = None
+        if not url:
+            raise HTTPException(404, "Not ready")
+        return RedirectResponse(url, 307, headers={"Cache-Control": "no-store"})
     if pic.name:  # a file Simon made: downloaded under its own name
         disposition = f"attachment; filename*=UTF-8''{quote(pic.name)}"
     else:
