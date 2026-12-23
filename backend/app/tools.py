@@ -824,7 +824,7 @@ def _create_file(args: dict, ctx: ToolContext) -> dict:
 def _create_talking_video(args: dict, ctx: ToolContext) -> dict:
     import secrets
 
-    from . import media
+    from . import heygen, media
     from .db import Picture
     script = " ".join(str(args.get("script") or "").split())[:6000]
     if len(script) < 3:
@@ -848,10 +848,19 @@ def _create_talking_video(args: dict, ctx: ToolContext) -> dict:
     female = str(args.get("gender") or "female").lower() != "male"
     voice = {("de", True): "de-DE-KatjaNeural", ("de", False): "de-DE-ConradNeural",
              ("en", True): "en-US-JennyNeural", ("en", False): "en-US-GuyNeural"}.get((lang, female), "de-DE-KatjaNeural")
-    ctx.ui.append({"type": "talk", "id": secrets.token_hex(6), "title": str(args.get("title") or "Video")[:80],
-                   "picture": picture, "prompt": prompt, "script": script, "lang": lang, "voice": voice})
+    card = {"type": "talk", "id": secrets.token_hex(6), "title": str(args.get("title") or "Video")[:80],
+            "picture": picture, "prompt": prompt, "script": script, "lang": lang, "voice": voice}
+    paid = heygen.enabled() and len(script) <= heygen.MAX_SCRIPT
+    if paid:  # the card then asks: HeyGen (paid, with the price) or the free service
+        card.update(gender="female" if female else "male", heygen_usd=heygen.estimate(script))
+    ctx.ui.append(card)
     log_activity("talking_video_planned", f"Talking video: {args.get('title') or person}", user_id=ctx.user_id)
     seconds = round(len(script.split()) / 2.4)
+    if paid:
+        return {"shown_to_user": True, "about_seconds": seconds,
+                "note": "NOT started yet: the card asks the user to choose between HeyGen (paid, best quality, the "
+                        "estimated price is on the button) and the free version. Ask them briefly to tap one of the "
+                        "two buttons. You cannot choose for them. Do not repeat the script."}
     return {"shown_to_user": True, "about_seconds": seconds,
             "note": "The app now records the voice and makes the lip-synced video from the picture (free service; "
                     "roughly one to two minutes per 30 seconds of video; long videos come in parts). Tell the user "

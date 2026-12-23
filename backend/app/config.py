@@ -111,6 +111,14 @@ class Settings(BaseSettings):
     paid_model: str = ""
     paid_cost_note: str = ""  # shown to the user before approval, e.g. "~$0.60 per 1M tokens"
 
+    # HeyGen: talking-person videos in high quality. PAID: only after the user tapped the button with the price
+    heygen_api_key: str = ""
+    heygen_resolution: str = "720p"  # 720p | 1080p
+    heygen_usd_per_minute: float = 2.31  # for the estimate on the button (Dec 2026, photo avatar, Avatar IV)
+    heygen_daily_limit: int = 10  # videos per day for the whole app, protects the credit
+    heygen_voice_female: str = ""  # optional HeyGen voice ids; empty = a native public voice in the script's language
+    heygen_voice_male: str = ""
+
     # speech-to-text fallback (browsers without built-in speech recognition)
     stt_model: str = "whisper-large-v3"
 

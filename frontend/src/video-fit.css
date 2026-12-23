@@ -6,3 +6,7 @@
 .card-window.fit > .videos:not(.one) .vplayer { width: min(100%, calc((100cqh - 124px) * 16 / 9)); }
 .card-window.fit > .videos .videos-list { width: 100%; }
 .card-window.fit > .videos .vplayer figcaption b { -webkit-line-clamp: 1; }
+
+/* Talking video card: the two buttons (HeyGen, paid, and the free version), one under the other */
+.talk-choice { display: grid; gap: 8px; }
+.talk-choice .btn { width: 100%; justify-content: center; }
