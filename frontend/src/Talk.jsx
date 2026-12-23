@@ -4,7 +4,7 @@
 // server request may only take 60 s, a lip-synced minute takes longer. Long texts are made in parts (each up to
 // about 40 seconds), played one after the other; every finished part is kept in My files.
 import { useEffect, useRef, useState } from 'react'
-import { getToken } from './api.js'
+import { api, getToken } from './api.js'
 import { t } from './i18n.js'
 import Icon from './icons.jsx'
 import { DownloadButton } from './controls.jsx'
@@ -100,7 +100,63 @@ function startJob(card) {
   return job
 }
 
+/** With a HeyGen key on the server the card asks first: HeyGen (paid, with the price) or the free service. */
 export default function TalkCard({ card }) {
+  const [free, setFree] = useState(() => !card.heygen_usd || jobs.has(card.id))
+  return free ? <FreeTalk card={card} /> : <HeyGenTalk card={card} onFree={() => setFree(true)} />
+}
+
+const HG_ERRORS = { credit: 'hgCredit', key: 'hgKey', limit: 'hgLimit' }
+
+function HeyGenTalk({ card, onFree }) {
+  const [st, setSt] = useState({ state: 'loading' }) // loading | none | working | done | failed
+  useEffect(() => { // a video already made (or being made) for this card, also after reopening the app
+    let on = true
+    api(`/talk/heygen/${card.id}`).then((r) => on && setSt(r)).catch(() => on && setSt({ state: 'none' }))
+    return () => { on = false }
+  }, [card.id])
+  useEffect(() => {
+    if (st.state !== 'working') return undefined
+    let on = true
+    let timer
+    const ask = async () => {
+      const r = await api(`/talk/heygen/${card.id}`).catch(() => null) // offline for a moment: ask again
+      if (!on) return
+      if (r && r.state !== 'working') setSt(r)
+      else timer = setTimeout(ask, 8000)
+    }
+    timer = setTimeout(ask, 8000)
+    return () => { on = false; clearTimeout(timer) }
+  }, [st.state, card.id])
+  const start = async () => {
+    setSt({ state: 'working' })
+    try {
+      setSt(await api('/talk/heygen', { method: 'POST', body: { card_id: card.id, picture: card.picture,
+        script: card.script, lang: card.lang, gender: card.gender, title: card.title } }))
+    } catch (x) { setSt({ state: 'failed', error: x.message }) }
+  }
+  const choose = st.state === 'none' || st.state === 'failed'
+  return (
+    <div className="talkcard">
+      <div className="talk-head"><Icon name="film" size={16} /><b className="grow">{card.title}</b></div>
+      {st.state === 'done' ? <video src={st.url} controls playsInline /> : (
+        <div className="talk-wait" style={{ backgroundImage: `url(${card.picture})` }}>
+          {!choose && <span>{t(st.state === 'working' ? 'hgWorking' : 'talkStart')}</span>}
+        </div>
+      )}
+      {st.state === 'failed' && <p className="talk-error">{t(HG_ERRORS[st.error] || 'hgFailed')}</p>}
+      {choose && (
+        <div className="talk-choice">
+          <button type="button" className="btn primary" onClick={start}>{t('hgMake', { usd: card.heygen_usd.toFixed(2) })}</button>
+          <button type="button" className="btn" onClick={onFree}>{t('hgFree')}</button>
+        </div>
+      )}
+      {st.state === 'done' && <DownloadButton url={st.url} name={`${card.title || 'video'}.mp4`} label size={14} className="btn small" />}
+    </div>
+  )
+}
+
+function FreeTalk({ card }) {
   const [job, setJob] = useState(() => { const j = jobs.get(card.id); return j ? { ...j, parts: [...j.parts] } : null })
   const [playing, setPlaying] = useState(0)
   const player = useRef(null)
